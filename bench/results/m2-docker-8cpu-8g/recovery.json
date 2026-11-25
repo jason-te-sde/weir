@@ -6,7 +6,7 @@
     "kills": 10,
     "parallelism": 2,
     "python_bundle_size": 1,
-    "rate_events_per_s": 108.10987894792568,
+    "rate_events_per_s": 106.0868232674693,
     "restart_after_s": 3,
     "settle_s": 30,
     "warmup_s": 60
@@ -14,57 +14,209 @@
   "machine": "m2-docker-8cpu-8g",
   "results": {
     "first_committed_s": {
-      "max": 31.16028332710266,
-      "median": 26.33834457397461
+      "max": 29.558171033859253,
+      "median": 26.21062159538269
     },
     "first_fresh_s": {
-      "max": 41.658519983291626,
-      "median": 29.747782468795776
+      "max": 33.02568078041077,
+      "median": 29.542245149612427
+    },
+    "job": {
+      "checkpoints_completed": 190,
+      "checkpoints_failed": 68,
+      "failed_checkpoints": [
+        {
+          "id": 33,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 34,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 35,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 36,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 37,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 38,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 46,
+          "reason": "Checkpoint Coordinator is suspending."
+        },
+        {
+          "id": 54,
+          "reason": "Checkpoint Coordinator is suspending."
+        },
+        {
+          "id": 67,
+          "reason": "Checkpoint Coordinator is suspending."
+        },
+        {
+          "id": 87,
+          "reason": "Checkpoint Coordinator is suspending."
+        },
+        {
+          "id": 107,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 108,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 109,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 110,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 111,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 112,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 113,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 114,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 130,
+          "reason": "Checkpoint Coordinator is suspending."
+        },
+        {
+          "id": 150,
+          "reason": "Checkpoint Coordinator is suspending."
+        },
+        {
+          "id": 172,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 173,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 174,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 175,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 176,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 177,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 178,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 179,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 199,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 200,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 201,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 202,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 203,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 204,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 205,
+          "reason": "Trigger checkpoint failure."
+        },
+        {
+          "id": 206,
+          "reason": "Trigger checkpoint failure."
+        }
+      ],
+      "restarts": 0,
+      "restored_checkpoints": 10
     },
     "kills": [
       {
-        "first_committed_s": 29.641386032104492,
-        "first_fresh_s": 29.641884088516235
+        "first_committed_s": 29.525211334228516,
+        "first_fresh_s": 29.525604248046875
       },
       {
-        "first_committed_s": 27.295588970184326,
-        "first_fresh_s": 27.295588970184326
+        "first_committed_s": 20.641029834747314,
+        "first_fresh_s": 29.990550756454468
       },
       {
-        "first_committed_s": 29.853680849075317,
-        "first_fresh_s": 29.853680849075317
+        "first_committed_s": 19.98603892326355,
+        "first_fresh_s": 33.02568078041077
       },
       {
-        "first_committed_s": 31.16028332710266,
-        "first_fresh_s": 31.253695249557495
+        "first_committed_s": 0.02778005599975586,
+        "first_fresh_s": 28.13845419883728
       },
       {
-        "first_committed_s": 19.257834911346436,
-        "first_fresh_s": 41.658519983291626
+        "first_committed_s": 29.558171033859253,
+        "first_fresh_s": 29.55888605117798
       },
       {
-        "first_committed_s": 16.76208209991455,
-        "first_fresh_s": 24.581974983215332
+        "first_committed_s": 28.2672119140625,
+        "first_fresh_s": 28.26777482032776
       },
       {
-        "first_committed_s": 28.65178871154785,
-        "first_fresh_s": 28.652215003967285
+        "first_committed_s": 0.007232189178466797,
+        "first_fresh_s": 29.0485999584198
       },
       {
-        "first_committed_s": 21.669219970703125,
-        "first_fresh_s": 34.05096697807312
+        "first_committed_s": 26.05502724647522,
+        "first_fresh_s": 30.91282629966736
       },
       {
-        "first_committed_s": 25.381100177764893,
-        "first_fresh_s": 31.377413988113403
+        "first_committed_s": 28.701369762420654,
+        "first_fresh_s": 28.701369762420654
       },
       {
-        "first_committed_s": 15.363719940185547,
-        "first_fresh_s": 27.903125047683716
+        "first_committed_s": 26.36621594429016,
+        "first_fresh_s": 31.392971992492676
       }
     ],
     "restored_checkpoints": 10
   },
-  "started_at": "2026-11-25T17:16:01Z",
-  "weir_commit": "b4a9c0ebaf2a5a83b8dd28c492cb2fe031360217"
+  "started_at": "2026-11-25T20:13:58Z",
+  "weir_commit": "eb13537e2f7533639c8cd6b4f2d3edaaaf150e63"
 }

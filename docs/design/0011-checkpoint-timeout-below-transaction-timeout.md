@@ -9,10 +9,11 @@ use `transaction.timeout.ms` = 300000, and Flink's default `execution.checkpoint
 committer treats `InvalidTxnStateException` as a failure with a known reason: it logs it and drops
 the committable. The records are lost and the job carries on.
 
-The benchmarks showed it. A 100,000-account fill produced as one burst made the first watermark that
-passed it fire about 100,000 timers at once; the account operator was busy for longer than five
-minutes and completed no checkpoint. Of the 100,000 decisions written, 13,177 were ever committed;
-the committer logged `InvalidTxnStateException` when it finally tried (docs/benchmarks.md).
+The benchmarks showed it. A 100,000-account fill produced as one burst committed 13,177 of the
+100,000 decisions it wrote, and the committer logged `InvalidTxnStateException` when it finally
+tried to commit (docs/benchmarks.md). That the burst kept the account operator busy for longer
+than five minutes, so that no checkpoint completed in that time, is an inference from the timings;
+it was not tested separately.
 
 ## Decision
 
