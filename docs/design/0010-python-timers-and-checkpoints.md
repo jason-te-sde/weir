@@ -35,9 +35,12 @@ any mail runs. The timers registered by that last bundle are in no snapshot.
   while a bundle is unfinished, so a timer that `on_timer` registers at or behind the watermark
   fires at the next watermark, not in this one. In one run the recon deadline that `on_timer`
   registered while the final heartbeat jumped the watermark never fired (one `unsettled` record
-  missing). The state machines now register every timer in `on_event`, where the event time is
-  always ahead of the watermark; the reference outputs are byte-identical to before for seeds 1-5
-  under every flaw setting.
+  missing). The state machines now register every timer in `on_event`. Every processing, cleanup
+  and expiry timer of an accepted event is then ahead of the watermark, because an accepted event's
+  `event_time` is. The only timer that can be at or behind it is the dedup cleanup
+  (`event_time + dedup_horizon_ms + 1`) the account registers for a late or `behind_watermark`
+  event; it only cleans up state that no later decision reads. The reference outputs are
+  byte-identical to before for seeds 1-5 under every flaw setting.
 - Thread mode (no bundles, no asynchronous timers) was tried and dropped: the embedded interpreter
   does not see the venv, a task restart in the same JVM fails in pemja on JDK 17
   (`NoSuchFieldException: loadedLibraryNames`), and a `ValueState` of byte arrays fails on a missing
@@ -58,3 +61,7 @@ any mail runs. The timers registered by that last bundle are in no snapshot.
 - More timers: one cleanup timer per pending account event (the same timestamps as before, set
   earlier) and one expiry timer per recon event (a no-op when the event was matched).
 - Revisit when PyFlink drains pending timer registrations in `prepareSnapshotPreBarrier`.
+- Re-run the crash test on any Flink or PyFlink version bump. The fix rests on runtime details
+  that no contract documents: when PyFlink applies timer registrations, that a bundle's close
+  waits for its timer stream, and that the task runs queued mail before its next input. They were
+  checked against the 2.2 sources and in runs, and a new version can change any of them.
