@@ -14,3 +14,12 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  - package-ecosystem: docker
+    directories:
+      - /docker/flink
+      - /docker/tools
+    schedule:
+      interval: monthly
+    groups:
+      docker:
+        patterns: ["*"]
