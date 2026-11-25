@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 
 PYTHON = "/opt/venv/bin/python"
+CHECKPOINT_TIMEOUT_MS = 120_000
 
 FLINK_SETTINGS: dict[str, str] = {
     "python.client.executable": PYTHON,
@@ -15,6 +16,9 @@ FLINK_SETTINGS: dict[str, str] = {
     "execution.checkpointing.incremental": "true",
     "execution.checkpointing.dir": "file:///checkpoints",
     "execution.checkpointing.interval": "2000 ms",
+    # A checkpoint must finish well inside the sinks' transaction timeout (docs/design/0011).
+    "execution.checkpointing.timeout": f"{CHECKPOINT_TIMEOUT_MS} ms",
+    "execution.checkpointing.tolerable-failed-checkpoints": "0",
     "restart-strategy.type": "fixed-delay",
     "restart-strategy.fixed-delay.attempts": "1000",
     "restart-strategy.fixed-delay.delay": "2 s",

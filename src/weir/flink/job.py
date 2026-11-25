@@ -23,8 +23,12 @@ from weir.flink.functions import (
     account_key,
     auth_key,
 )
-from weir.flink.guards import check_source_parallelism, check_transaction_timeout
-from weir.flink.settings import settings_from_env
+from weir.flink.guards import (
+    check_checkpoint_within_transaction,
+    check_source_parallelism,
+    check_transaction_timeout,
+)
+from weir.flink.settings import CHECKPOINT_TIMEOUT_MS, settings_from_env
 
 EVENTS_TOPIC = "weir.events"
 DEFAULT_BOOTSTRAP = "kafka:9092"
@@ -84,7 +88,8 @@ def main() -> None:
     timeout_ms = int(os.environ.get("WEIR_TXN_TIMEOUT_MS", str(DEFAULT_TXN_TIMEOUT_MS)))
 
     conf = Configuration()
-    for key, value in settings_from_env(os.environ).items():
+    settings = settings_from_env(os.environ)
+    for key, value in settings.items():
         conf.set_string(key, value)
     env = StreamExecutionEnvironment.get_execution_environment()
     env.configure(conf)
@@ -92,6 +97,8 @@ def main() -> None:
     partitions, broker_max = _broker_limits(bootstrap)
     check_source_parallelism(env.get_parallelism(), partitions, EVENTS_TOPIC)
     check_transaction_timeout(timeout_ms, broker_max)
+    interval_ms = int(settings["execution.checkpointing.interval"].removesuffix(" ms"))
+    check_checkpoint_within_transaction(interval_ms, CHECKPOINT_TIMEOUT_MS, timeout_ms)
 
     source = (
         KafkaSource.builder()

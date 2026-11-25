@@ -24,3 +24,10 @@ def test_transaction_timeout_above_broker_max_is_refused(clean_stack: None) -> N
         match=r"WEIR_TXN_TIMEOUT_MS=1000000 exceeds broker transaction.max.timeout.ms 900000",
     ):
         submit({"WEIR_TXN_TIMEOUT_MS": "1000000"})
+
+
+def test_checkpoint_interval_that_outlives_the_transaction_is_refused(clean_stack: None) -> None:
+    with pytest.raises(
+        JobRefused, match=r"200000 ms \(WEIR_CHECKPOINT_MS\) plus checkpoint timeout"
+    ):
+        submit({"WEIR_CHECKPOINT_MS": "200000"})

@@ -124,15 +124,31 @@ a better number.
 B3's fill was first written to be produced as fast as the producer goes, and the first attempt at
 100,000 accounts failed with it: the first watermark that passed the burst fired about 100,000
 timers at once, the account operator was busy with them for longer than the sinks' transaction
-timeout (`transaction.timeout.ms` = 300000), no checkpoint completed in that time, and the broker
-aborted the open transactions. Only 13,177 of the 100,000 decisions were ever committed
-(100,000 were written, none read twice); the run was stopped by the harness after 600 s without
-progress. The 10,000-account fill of the same attempt completed (74 s) but was discarded with
-it. The fill is now paced at 1.5 times the B2 rate, which keeps a watermark's worth of timers
-small. The failure itself is a limit of the job and is listed with the results. The sink
-committer logged `InvalidTxnStateException` (the transaction was aborted) when it finally tried
-to commit; the mechanism above is the explanation that fits the timings, and was not tested
-separately.
+timeout (`transaction.timeout.ms` = 300000), and no checkpoint completed in that time. Only 13,177
+of the 100,000 decisions were ever committed (100,000 were written, none read twice); the harness
+stopped the run after 600 s without progress. The sink committer logged `InvalidTxnStateException`
+(the transaction was aborted) when it finally tried to commit. The 10,000-account fill of the
+same attempt completed (74 s) but was discarded with it.
+
+The burst exposed a defect of the job, not a limit of the benchmark: Flink's default checkpoint
+timeout (10 minutes) is longer than the sinks' transaction timeout (5 minutes), so a checkpoint
+could complete after the broker had aborted its transactions, and the committer drops the records
+of an aborted transaction without failing. The job now sets a 120 s checkpoint timeout, tolerates
+no failed checkpoint, and refuses to start unless the checkpoint interval plus the checkpoint
+timeout is at most half the transaction timeout
+([ADR 0011](design/0011-checkpoint-timeout-below-transaction-timeout.md)).
+
+The burst was run once more under the new settings, for at most 20 minutes (not part of B3 and not
+in a results file). In 1,203 s 25,889 of the 100,000 decisions were committed, and the same 25,889
+were visible to a `read_uncommitted` reader, so nothing was written and left uncommitted. The job
+had 600 completed checkpoints, 1 failed, 0 restarts, and the logs held no
+`InvalidTxnStateException`; it was still draining when the run was stopped. The B3 fill is paced
+at 1.5 times the B2 rate, which keeps a watermark's worth of timers small, and that is how B3 was
+measured.
+
+B1, B2, B4 and the paced B3 were measured before the checkpoint timeout settings were added. Their
+checkpoints took about 100 ms (B3 medians 113.5 and 137 ms, maxima 210 and 233 ms), far below
+either timeout, so the change does not affect them.
 
 ## Results
 
@@ -243,10 +259,10 @@ produced during the outage.
 - B1 is 50,000 events, not 1,000,000 (see the protocol); a run lasts under eight minutes.
 - Every figure is from one machine, one broker and one TaskManager. The `bench` workflow runs
   the same commands on a shared GitHub runner by hand; no result from it is listed here.
-- A burst bigger than the job can absorb in about five minutes breaks exactly-once (see the
-  protocol amendment): the sinks' transactions time out before a checkpoint can commit them.
-  The 100,000-account fill, first produced as one burst, lost all but 13,177 of its decisions
-  that way. The benchmarks in this document are all paced below capacity.
+- A burst bigger than the job can absorb used to lose output silently (see the protocol
+  amendment); the job now bounds the checkpoint timeout, but how it behaves under a 100,000-event
+  burst was only observed for 20 minutes, in which 25,889 decisions were committed. The benchmarks
+  in this document are all paced below capacity.
 - During the benchmarks the TaskManager exited on its own four times while a job was being
   cancelled (a fatal error in the exception handler of a task being cancelled), which cost two of
   three attempts at B1 (the first attempt's completed runs, from its log, were 112.4 to 112.6

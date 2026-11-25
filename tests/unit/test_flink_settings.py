@@ -32,3 +32,8 @@ def test_the_checkpoint_interval_can_be_overridden() -> None:
 def test_a_bad_checkpoint_interval_names_the_value_and_the_limit(value: str, message: str) -> None:
     with pytest.raises(ValueError, match=f"WEIR_CHECKPOINT_MS={value!r}.*{message}"):
         settings_from_env({"WEIR_CHECKPOINT_MS": value})
+
+
+def test_a_checkpoint_times_out_well_before_the_sink_transactions_and_may_not_fail() -> None:
+    assert FLINK_SETTINGS["execution.checkpointing.timeout"] == "120000 ms"
+    assert FLINK_SETTINGS["execution.checkpointing.tolerable-failed-checkpoints"] == "0"
