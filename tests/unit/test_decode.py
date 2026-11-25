@@ -4,6 +4,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from weir.core.codec import canonical, decode_event, encode_event, wire
 from weir.core.config import Config
 from weir.core.decode import decode
 from weir.core.model import Auth, Heartbeat, Rejected, Settle
@@ -49,6 +50,7 @@ def patched(base: dict[str, object], patch: dict[str, object]) -> bytes:
         (b'{"type": "auth"}', "unsupported_schema_version"),
         (b'{"type": "auth", "schema_version": 2}', "unsupported_schema_version"),
         (b'{"type": "auth", "schema_version": true}', "unsupported_schema_version"),
+        (b'{"type": "heartbeat", "schema_version": true}', "unsupported_schema_version"),
     ],
 )
 def test_early_rejections(raw: bytes | None, reason: str) -> None:
@@ -64,6 +66,8 @@ def test_early_rejections(raw: bytes | None, reason: str) -> None:
         ({"amount_minor": True}, "wrong_type"),
         ({"amount_minor": 1.0}, "wrong_type"),
         ({"event_time": -1}, "wrong_type"),
+        ({"event_time": True}, "wrong_type"),
+        ({"event_time": 1.5}, "wrong_type"),
         ({"amount_minor": 0}, "bad_amount"),
         ({"amount_minor": 1_000_000_001}, "bad_amount"),
         ({"currency": "EUR"}, "unsupported_currency"),
@@ -73,6 +77,12 @@ def test_early_rejections(raw: bytes | None, reason: str) -> None:
 def test_field_rejections(patch: dict[str, object], reason: str) -> None:
     raw = patched(GOOD_AUTH, patch)
     assert decode(raw, 2_000, CFG) == Rejected(reason, 2_000, raw)
+
+
+@pytest.mark.parametrize("field", ["event_id", "merchant_id", "currency"])
+def test_lone_surrogate_in_string_field_is_rejected(field: str) -> None:
+    raw = patched(GOOD_AUTH, {field: "\ud800"})
+    assert decode(raw, 2_000, CFG) == Rejected("wrong_type", 2_000, raw)
 
 
 def test_good_auth_decodes() -> None:
@@ -106,4 +116,17 @@ def test_settle_missing_account_is_rejected() -> None:
 
 @given(st.binary(max_size=256))
 def test_decode_never_raises(raw: bytes) -> None:
-    assert isinstance(decode(raw, 0, CFG), Auth | Settle | Heartbeat | Rejected)
+    result = decode(raw, 0, CFG)
+    assert isinstance(result, Auth | Settle | Heartbeat | Rejected)
+    if isinstance(result, Auth | Settle):
+        canonical(wire(result))
+        encode_event(result)
+
+
+@given(st.text(max_size=8))
+def test_accepted_events_always_encode(text: str) -> None:
+    raw = json.dumps({**GOOD_AUTH, "event_id": text}).encode()
+    result = decode(raw, 2_000, CFG)
+    if isinstance(result, Auth):
+        assert decode_event(encode_event(result)) == result
+        canonical(wire(result))

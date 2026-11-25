@@ -20,5 +20,7 @@ def test_core_imports_only_stdlib_and_core() -> None:
                 continue
             for name in names:
                 top = name.split(".")[0]
-                ok = top in sys.stdlib_module_names or name.startswith("weir.core")
+                ok = top in sys.stdlib_module_names or (
+                    name == "weir.core" or name.startswith("weir.core.")
+                )
                 assert ok, f"{path.name} imports {name}, which is not stdlib or weir.core"

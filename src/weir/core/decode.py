@@ -20,6 +20,16 @@ def _refuse_constant(name: str) -> Any:
     raise ValueError(f"non-finite number {name}")
 
 
+def _is_text(value: object) -> bool:
+    if not isinstance(value, str) or not value:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _is_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -56,7 +66,7 @@ def decode(
     required = (*strings, "amount_minor", "event_time")
     if any(name not in obj for name in required):
         return reject("missing_field")
-    if not all(isinstance(obj[name], str) and obj[name] for name in strings):
+    if not all(_is_text(obj[name]) for name in strings):
         return reject("wrong_type")
     if not (_is_int(obj["amount_minor"]) and _is_int(obj["event_time"])):
         return reject("wrong_type")
