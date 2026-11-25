@@ -188,21 +188,29 @@ class SteadyLoad:
             )
 
 
-def produce_fill(bootstrap: str, accounts: int, seed: int) -> None:
-    """One authorization for each of `accounts` accounts, as fast as the producer goes.
+def produce_fill(bootstrap: str, accounts: int, seed: int, rate: float) -> None:
+    """One authorization for each of `accounts` accounts, at `rate` events per second.
 
     Each carries the wall clock at the moment it is produced, like every other load event; it puts
-    state for the account into the job.
+    state for the account into the job. The pace matters: a burst makes the first watermark that
+    passes it fire every timer at once, and the account operator, busy for longer than the sinks'
+    transaction timeout, completes no checkpoint, so the broker aborts the open transactions.
     """
+    if rate <= 0:
+        raise ValueError(f"fill rate must be positive, got {rate}")
     errors: list[str] = []
 
     def on_delivery(error: KafkaError | None, _message: object) -> None:
         if error is not None:
             errors.append(str(error))
 
-    producer = Producer({"bootstrap.servers": bootstrap, "linger.ms": 20})
+    producer = Producer({"bootstrap.servers": bootstrap, "linger.ms": 0})
     rng = random.Random(seed)
+    started = time.monotonic()
     for i in range(accounts):
+        delay = started + i / rate - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
         now_ms = int(time.time() * 1000)
         n = i + 1
         account = f"acct-{i:06d}"

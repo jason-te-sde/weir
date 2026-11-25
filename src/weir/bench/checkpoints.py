@@ -16,6 +16,8 @@ from weir.harness.flink_rest import FlinkRest
 
 PARALLELISM = 2
 POLL_S = 3.0
+# The fill is produced at this multiple of the steady rate, below the job's capacity (B1 p=2).
+FILL_RATE_FACTOR = 1.5
 Progress = Callable[[str], None]
 
 
@@ -64,7 +66,7 @@ def run_accounts(
         load.start()  # heartbeats only, so that the watermark passes the filling events
         try:
             filling = time.monotonic()
-            produce_fill(bootstrap, accounts, seed)
+            produce_fill(bootstrap, accounts, seed, rate * FILL_RATE_FACTOR)
 
             def stalled() -> None:
                 consumer.check()
@@ -129,6 +131,7 @@ def run_checkpoints(
         "rate_events_per_s": rate,
         "parallelism": PARALLELISM,
         "steady_s": steady_s,
+        "fill_rate_events_per_s": rate * FILL_RATE_FACTOR,
         "seed": seed,
         "accounts": list(accounts_list),
         "checkpoint_interval_ms": 2000,

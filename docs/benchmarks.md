@@ -87,8 +87,9 @@ N; it is not a result and is not reported as one.
 ### B3: checkpoints
 
 - **State.** For each of 10,000 and 100,000 accounts the job first receives one authorization per
-  account, produced as fast as the producer goes, and the benchmark waits until all their decisions
-  are committed. Without that, a 3-minute run at the B2 rate would touch only some of the accounts
+  account, produced at 1.5 times the B2 rate (below the job's capacity), and the benchmark waits
+  until all their decisions are committed. The first attempt produced the fill as fast as the
+  producer goes; see "Protocol amendment" below for why that is not used. Without that, a 3-minute run at the B2 rate would touch only some of the accounts
   and the account count would not show in the state.
 - **Load.** Then the B2 load at the same rate for 180 s, over the same accounts, at the default
   2000 ms checkpoint interval and parallelism 2.
@@ -117,3 +118,15 @@ Every benchmark is started from `weir bench …` on an otherwise idle machine, w
 brought up by `docker compose up -d --build --wait` and torn down by `docker compose down -v`
 afterwards. The load average (`uptime`) is recorded before each benchmark. Nothing is re-run to get
 a better number.
+
+## Protocol amendment
+
+B3's fill was first written to be produced as fast as the producer goes, and the first attempt at
+100,000 accounts failed with it: the first watermark that passed the burst fired about 100,000
+timers at once, the account operator was busy with them for longer than the sinks' transaction
+timeout (`transaction.timeout.ms` = 300000), no checkpoint completed in that time, and the broker
+aborted the open transactions. Only 13,177 of the 100,000 decisions were ever committed
+(100,000 were written, none read twice); the run was stopped by the harness after 600 s without
+progress. The 10,000-account fill of the same attempt completed (74 s) but was discarded with
+it. The fill is now paced at 1.5 times the B2 rate, which keeps a watermark's worth of timers
+small. The failure itself is a limit of the job and is listed with the results.

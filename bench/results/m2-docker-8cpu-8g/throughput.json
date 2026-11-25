@@ -1,0 +1,89 @@
+{
+  "benchmark": "throughput",
+  "config": {
+    "accounts": 20000,
+    "checkpoint_interval_ms": 2000,
+    "events": 50000,
+    "expected_decisions": 29904,
+    "parallelisms": [
+      1,
+      2,
+      4
+    ],
+    "python_bundle_size": 1,
+    "runs": 3,
+    "seed": 1,
+    "settle_window_ms": 7200000
+  },
+  "machine": "m2-docker-8cpu-8g",
+  "results": {
+    "p1": {
+      "max_events_per_s": 111.31444350551692,
+      "median_events_per_s": 110.7851433370502,
+      "min_events_per_s": 110.52829701784471,
+      "runs": [
+        {
+          "decisions_per_s": 66.10476388043256,
+          "events_per_s": 110.52829701784471,
+          "seconds": 452.3728434169898
+        },
+        {
+          "decisions_per_s": 66.25837852702298,
+          "events_per_s": 110.7851433370502,
+          "seconds": 451.324053874996
+        },
+        {
+          "decisions_per_s": 66.57494237177956,
+          "events_per_s": 111.31444350551692,
+          "seconds": 449.17800804099534
+        }
+      ]
+    },
+    "p2": {
+      "max_events_per_s": 217.7415112344362,
+      "median_events_per_s": 216.21975789585136,
+      "min_events_per_s": 215.9262443499082,
+      "runs": [
+        {
+          "decisions_per_s": 129.31671280235076,
+          "events_per_s": 216.21975789585136,
+          "seconds": 231.24621212499915
+        },
+        {
+          "decisions_per_s": 130.2268430390916,
+          "events_per_s": 217.7415112344362,
+          "seconds": 229.63007704197662
+        },
+        {
+          "decisions_per_s": 129.1411682207931,
+          "events_per_s": 215.9262443499082,
+          "seconds": 231.56055045803078
+        }
+      ]
+    },
+    "p4": {
+      "max_events_per_s": 340.1681710038546,
+      "median_events_per_s": 329.3759325569194,
+      "min_events_per_s": 327.4761421739417,
+      "runs": [
+        {
+          "decisions_per_s": 196.99315774364237,
+          "events_per_s": 329.3759325569194,
+          "seconds": 151.8022267500055
+        },
+        {
+          "decisions_per_s": 195.85693111139105,
+          "events_per_s": 327.4761421739417,
+          "seconds": 152.68287841696292
+        },
+        {
+          "decisions_per_s": 203.44777971398537,
+          "events_per_s": 340.1681710038546,
+          "seconds": 146.9861211660318
+        }
+      ]
+    }
+  },
+  "started_at": "2026-11-25T15:31:36Z",
+  "weir_commit": "9d626baf345d6a6ee30ea56d14fb777b41f3fef4"
+}
