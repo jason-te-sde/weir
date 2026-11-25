@@ -12,10 +12,15 @@ def clean_stack(bootstrap: str, rest: FlinkRest) -> None:
 
 
 def test_parallelism_above_partitions_is_refused(clean_stack: None) -> None:
-    with pytest.raises(JobRefused, match="source parallelism 8 exceeds 4 partitions"):
+    with pytest.raises(
+        JobRefused, match="source parallelism 8 exceeds 4 partitions of weir.events"
+    ):
         submit(parallelism=8)
 
 
 def test_transaction_timeout_above_broker_max_is_refused(clean_stack: None) -> None:
-    with pytest.raises(JobRefused, match="exceeds broker transaction.max.timeout.ms"):
+    with pytest.raises(
+        JobRefused,
+        match=r"WEIR_TXN_TIMEOUT_MS=1000000 exceeds broker transaction.max.timeout.ms 900000",
+    ):
         submit({"WEIR_TXN_TIMEOUT_MS": "1000000"})

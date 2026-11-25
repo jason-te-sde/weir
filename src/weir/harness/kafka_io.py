@@ -1,3 +1,4 @@
+import time
 from collections.abc import Sequence
 from typing import Literal
 
@@ -44,7 +45,10 @@ def produce(records: Sequence[ProducedRecord], bootstrap: str, topic: str = "wei
 
 
 def read_all(
-    bootstrap: str, topic: str, isolation: Literal["read_committed", "read_uncommitted"]
+    bootstrap: str,
+    topic: str,
+    isolation: Literal["read_committed", "read_uncommitted"],
+    timeout_s: float = 120,
 ) -> list[bytes]:
     """Every record value on every partition, from the beginning to each partition's end."""
     consumer = Consumer(
@@ -61,9 +65,15 @@ def read_all(
         metadata = consumer.list_topics(topic, timeout=15).topics[topic]
         partitions = sorted(metadata.partitions)
         consumer.assign([TopicPartition(topic, p, OFFSET_BEGINNING) for p in partitions])
+        deadline = time.monotonic() + timeout_s
         finished: set[int] = set()
         values: list[bytes] = []
         while len(finished) < len(partitions):
+            if time.monotonic() > deadline:
+                raise TimeoutError(
+                    f"reading {topic} ({isolation}) reached the end of {len(finished)} of "
+                    f"{len(partitions)} partitions within {timeout_s:.0f} s"
+                )
             message = consumer.poll(5.0)
             if message is None:
                 continue
@@ -72,6 +82,8 @@ def read_all(
                 if error.code() == KafkaError._PARTITION_EOF:
                     eof_partition = message.partition()
                     if eof_partition is not None:
+                        if isolation == "read_uncommitted":
+                            _check_reached_end(consumer, topic, eof_partition)
                         finished.add(eof_partition)
                     continue
                 raise RuntimeError(f"reading {topic}: {error}")
@@ -81,3 +93,15 @@ def read_all(
         return values
     finally:
         consumer.close()
+
+
+def _check_reached_end(consumer: Consumer, topic: str, partition: int) -> None:
+    """With read_uncommitted the stable offset is the high watermark, so EOF must reach it.
+
+    (For read_committed EOF is the last stable offset, which may sit below the high watermark.)
+    """
+    tp = TopicPartition(topic, partition)
+    _low, high = consumer.get_watermark_offsets(tp, timeout=10)
+    position = consumer.position([tp])[0].offset
+    if 0 <= position < high:
+        raise RuntimeError(f"{topic}[{partition}] read_uncommitted stopped at {position} of {high}")

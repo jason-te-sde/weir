@@ -100,6 +100,21 @@ def run_scenario(
     reset_topics(bootstrap)
     job_env = {**(env or {}), "WEIR_SETTLE_WINDOW_MS": str(SETTLE_WINDOW_MS)}
     job_id = job_control.submit(job_env)
+    try:
+        return _run_submitted(job_id, rest, bootstrap, seed, kills, timeout_s, started)
+    finally:
+        job_control.cancel_all(rest)
+
+
+def _run_submitted(
+    job_id: str,
+    rest: FlinkRest,
+    bootstrap: str,
+    seed: int,
+    kills: int,
+    timeout_s: int,
+    started: float,
+) -> RunResult:
     job_control.wait_running(job_id, rest=rest)
 
     cfg = Config(settle_window_ms=SETTLE_WINDOW_MS)

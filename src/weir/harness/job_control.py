@@ -9,7 +9,7 @@ from weir.harness.flink_rest import FlinkRest
 _ROOT = Path(__file__).resolve().parents[3]
 _JOB_PATH = "/opt/weir/src/weir/flink/job.py"
 _PYTHON = "/opt/venv/bin/python"
-_ACTIVE = {"CREATED", "RUNNING", "RESTARTING", "FAILING", "RECONCILING", "INITIALIZING"}
+_TERMINAL = {"CANCELED", "FAILED", "FINISHED"}
 
 
 class JobRefused(RuntimeError):
@@ -70,12 +70,16 @@ def wait_running(job_id: str, timeout_s: int = 120, rest: FlinkRest | None = Non
 
 
 def cancel_all(rest: FlinkRest | None = None, timeout_s: int = 60) -> None:
+    """Cancel every non-terminal job and wait until all jobs are CANCELED, FAILED or FINISHED."""
     rest = rest or FlinkRest()
     for job in rest.jobs():
-        if job["state"] in _ACTIVE:
+        if job["state"] not in _TERMINAL:
             rest.cancel(job["jid"])
     deadline = time.monotonic() + timeout_s
-    while any(j["state"] in _ACTIVE for j in rest.jobs()):
+    while True:
+        waiting = {j["jid"]: j["state"] for j in rest.jobs() if j["state"] not in _TERMINAL}
+        if not waiting:
+            return
         if time.monotonic() > deadline:
-            raise TimeoutError(f"jobs still active {timeout_s} s after cancel")
+            raise TimeoutError(f"jobs not terminal {timeout_s} s after cancel: {waiting}")
         time.sleep(1)
