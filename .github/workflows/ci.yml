@@ -100,3 +100,25 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose --profile tools down -v
+
+  clean-clone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone the checkout into a fresh directory
+        run: git clone "$GITHUB_WORKSPACE" "$RUNNER_TEMP/weir-clean"
+      - name: Quickstart, step 1
+        working-directory: ${{ runner.temp }}/weir-clean
+        run: docker compose up -d --build --wait
+      - name: Quickstart, step 2
+        working-directory: ${{ runner.temp }}/weir-clean
+        run: docker compose run --rm tools weir demo
+      - name: Dump compose logs
+        if: failure()
+        working-directory: ${{ runner.temp }}/weir-clean
+        run: docker compose logs --no-color
+      - name: Tear down
+        if: always()
+        working-directory: ${{ runner.temp }}/weir-clean
+        run: docker compose --profile tools down -v
