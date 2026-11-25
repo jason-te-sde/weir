@@ -7,7 +7,7 @@ from typing import Literal
 
 from weir.core.config import Config
 from weir.gen.scenario import ScenarioSpec, generate
-from weir.harness import job_control
+from weir.harness import crash, job_control
 from weir.harness.compare import TOPIC_FIELDS, Report, diff
 from weir.harness.flink_rest import FlinkRest
 from weir.harness.kafka_io import produce, read_all
@@ -31,6 +31,8 @@ class RunResult:
     restored_checkpoints: int
     uncommitted_duplicates: int
     seconds: float
+    killed_at: tuple[int, ...] = ()
+    stalled: str = ""  # why the outputs stopped short of the expected counts, if they did
 
 
 def _read(bootstrap: str, isolation: Literal["read_committed", "read_uncommitted"]) -> Outputs:
@@ -51,7 +53,13 @@ def _counts(outputs: Outputs) -> tuple[int, ...]:
 
 def _wait_for_outputs(
     bootstrap: str, expected: tuple[int, ...], timeout_s: int, stall: Callable[[], str]
-) -> None:
+) -> str:
+    """Wait until the committed outputs settle; return "" or, if they stopped short, why.
+
+    Outputs settle when every topic has its expected count and nothing changed for
+    STABLE_FOR_S, or when nothing changed for STALL_AFTER_S. A run that stops short is still
+    compared: a job with a flaw may commit fewer records on a topic than the reference does.
+    """
     deadline = time.monotonic() + timeout_s
     last = _counts(_read(bootstrap, "read_committed"))
     changed_at = stable_since = time.monotonic()
@@ -63,10 +71,10 @@ def _wait_for_outputs(
             last, changed_at, stable_since = counts, now, now
         complete = all(c >= e for c, e in zip(counts, expected, strict=True))
         if complete and now - stable_since >= STABLE_FOR_S:
-            return
+            return ""
         if now - changed_at >= STALL_AFTER_S and not complete:
-            raise RuntimeError(
-                f"watermark stalled at {stall()}: committed counts {_named(counts)} "
+            return (
+                f"watermark at {stall()}: committed counts {_named(counts)} "
                 f"have not grown for {STALL_AFTER_S} s, expected {_named(expected)}"
             )
         if now > deadline:
@@ -80,18 +88,11 @@ def _behind_watermark(late: tuple[bytes, ...]) -> int:
     return sum(1 for record in late if json.loads(record)["reason"] == "behind_watermark")
 
 
-def _kill_task_manager(rest: FlinkRest, job_id: str) -> None:
-    job_control.compose("kill", "taskmanager")
-    job_control.compose("up", "-d", "taskmanager")
-    time.sleep(5)
-    job_control.wait_running(job_id, timeout_s=180, rest=rest)
-
-
 def run_scenario(
     seed: int,
     env: Mapping[str, str] | None = None,
     kills: int = 0,
-    timeout_s: int = 600,
+    timeout_s: int = 1200,
 ) -> RunResult:
     """Run one seeded scenario through the Flink job and compare it with the reference."""
     started = time.monotonic()
@@ -124,9 +125,20 @@ def _run_submitted(
     expected = run(records, cfg)
     produce(records, bootstrap)
 
-    for _ in range(kills):
-        time.sleep(5)
-        _kill_task_manager(rest, job_id)
+    beats = crash.repeat_final_heartbeats(records)
+
+    def restart() -> None:
+        crash.start_taskmanager()
+        produce(beats, bootstrap)
+
+    points = crash.kill_points(seed, kills, len(expected.decisions))
+    killed_at = crash.kill_at_points(
+        points,
+        lambda: len(read_all(bootstrap, "weir.decisions", "read_committed")),
+        deadline_s=timeout_s,
+        restored=lambda: int(rest.checkpoints(job_id)["counts"]["restored"]),
+        start=restart,
+    )
 
     def stall() -> str:
         try:
@@ -134,7 +146,7 @@ def _run_submitted(
         except (LookupError, OSError) as error:
             return f"unavailable ({error})"
 
-    _wait_for_outputs(bootstrap, _counts(expected), timeout_s, stall)
+    stalled = _wait_for_outputs(bootstrap, _counts(expected), timeout_s, stall)
 
     committed = _read(bootstrap, "read_committed")
     uncommitted = _read(bootstrap, "read_uncommitted")
@@ -148,4 +160,6 @@ def _run_submitted(
         restored_checkpoints=restored,
         uncommitted_duplicates=sum(_counts(uncommitted)) - sum(_counts(committed)),
         seconds=time.monotonic() - started,
+        killed_at=tuple(killed_at),
+        stalled=stalled,
     )

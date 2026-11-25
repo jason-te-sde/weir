@@ -36,6 +36,10 @@ packages = ["src/weir"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+addopts = "-m 'not flaw'"
+markers = [
+    "flaw: an injected-flaw run that the comparison must catch; deselected unless -m flaw",
+]
 
 [tool.ruff]
 line-length = 100

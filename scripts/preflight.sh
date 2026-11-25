@@ -3,9 +3,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 integration=0
+flaws=0
 for arg in "$@"; do
     case "$arg" in
         --integration) integration=1 ;;
+        --flaws) flaws=1 ;;
         *) echo "unknown argument: $arg" >&2; exit 2 ;;
     esac
 done
@@ -16,7 +18,7 @@ uv run mypy
 uv run python scripts/check_versions.py
 uv run pytest tests/unit -q
 
-if [ "$integration" -eq 1 ]; then
+if [ "$integration" -eq 1 ] || [ "$flaws" -eq 1 ]; then
     if ! docker version --format '{{.Server.Version}}' >/dev/null 2>&1; then
         echo "Docker is not answering. Try: docker desktop stop --force && docker desktop start" >&2
         exit 1
@@ -25,5 +27,12 @@ if [ "$integration" -eq 1 ]; then
     trap 'docker compose --profile tools down -v' EXIT
     docker compose up -d --build --wait
     uv run weir topics reset
-    WEIR_INTEGRATION=1 uv run pytest tests/integration -q
+fi
+
+if [ "$integration" -eq 1 ]; then
+    WEIR_INTEGRATION=1 uv run pytest tests/integration -q -rP
+fi
+
+if [ "$flaws" -eq 1 ]; then
+    scripts/flaws.sh
 fi
