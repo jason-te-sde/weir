@@ -69,6 +69,8 @@ class _StatefulFunction(KeyedProcessFunction):
 
     def open(self, runtime_context: RuntimeContext) -> None:
         group = runtime_context.get_metrics_group()
+        # Operational metric only: PyFlink publishes a counter after its first update, so a
+        # zero count is absent over REST. Tests assert on the committed weir.late records.
         self._behind = group.counter("behind_watermark")
         self._processed = group.counter("processed")
         self._state: ValueState = runtime_context.get_state(_state_descriptor())

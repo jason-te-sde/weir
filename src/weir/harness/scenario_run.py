@@ -1,3 +1,4 @@
+import json
 import os
 import time
 from collections.abc import Callable, Mapping
@@ -17,9 +18,6 @@ SETTLE_WINDOW_MS = 7_200_000
 STABLE_FOR_S = 10
 STALL_AFTER_S = 60
 POLL_S = 2
-METRICS_WAIT_S = 60
-METRICS_REFRESH_S = 11
-OPERATORS = ("account", "recon")
 
 
 @dataclass
@@ -75,30 +73,9 @@ def _wait_for_outputs(
             )
 
 
-def _behind_watermark(rest: FlinkRest, job_id: str) -> int:
-    """Events the account and recon operators found behind the watermark (should be zero).
-
-    The REST metric store refreshes lazily, at most every 10 s and on request, so right after a
-    run it can still lack the Python metrics. `processed` must show up (it proves Python metrics
-    are published at all, which is what makes a never-incremented `behind_watermark` mean zero),
-    and the counters are read again after a refresh interval.
-    """
-    deadline = time.monotonic() + METRICS_WAIT_S
-    while True:
-        try:
-            for vertex in OPERATORS:
-                rest.vertex_metric(job_id, vertex, ".processed")
-            break
-        except LookupError:
-            if time.monotonic() > deadline:
-                raise
-            time.sleep(3)
-    time.sleep(METRICS_REFRESH_S)
-    return sum(
-        int(value)
-        for vertex in OPERATORS
-        for value in rest.vertex_metric(job_id, vertex, ".behind_watermark", absent="0")
-    )
+def _behind_watermark(late: tuple[bytes, ...]) -> int:
+    """Committed `weir.late` records whose reason is behind_watermark (should be zero)."""
+    return sum(1 for record in late if json.loads(record)["reason"] == "behind_watermark")
 
 
 def _kill_task_manager(rest: FlinkRest, job_id: str) -> None:
@@ -144,7 +121,7 @@ def run_scenario(
 
     committed = _read(bootstrap, "read_committed")
     uncommitted = _read(bootstrap, "read_uncommitted")
-    behind = _behind_watermark(rest, job_id)
+    behind = _behind_watermark(committed.late)
     restored = int(rest.checkpoints(job_id)["counts"]["restored"])
     return RunResult(
         report=diff(expected, committed),
