@@ -1,3 +1,6 @@
+import subprocess
+from collections.abc import Callable
+
 import pytest
 
 from weir.core.codec import canonical
@@ -170,3 +173,19 @@ def test_a_partition_that_does_not_end_in_a_heartbeat_is_refused() -> None:
     records = [_record(0, 0, 900, BEAT), _record(1, 0, 5, b'{"type":"auth"}')]
     with pytest.raises(ValueError, match="partition 1 ends with offset 0, not a heartbeat"):
         repeat_final_heartbeats(records)
+
+
+@pytest.mark.parametrize(
+    "action, verb", [(crash.kill_taskmanager, "kill"), (crash.start_taskmanager, "start")]
+)
+def test_a_failed_docker_call_names_the_container_and_docker_error(
+    monkeypatch: pytest.MonkeyPatch, action: Callable[[], None], verb: str
+) -> None:
+    message = "Error response from daemon: No such container: weir-taskmanager-1"
+
+    def run(command: list[str], **_kwargs: object) -> None:
+        raise subprocess.CalledProcessError(1, command, output="", stderr=message + "\n")
+
+    monkeypatch.setattr(crash.subprocess, "run", run)
+    with pytest.raises(RuntimeError, match=f"docker {verb} weir-taskmanager-1 failed.*{message}"):
+        action()

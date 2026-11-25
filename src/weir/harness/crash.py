@@ -12,13 +12,23 @@ RESTART_AFTER_S = 3
 POLL_S = 2.0
 
 
+def _docker(verb: str) -> None:
+    try:
+        subprocess.run(["docker", verb, TASKMANAGER], check=True, capture_output=True, text=True)
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(
+            f"docker {verb} {TASKMANAGER} failed with exit {error.returncode}: "
+            f"{(error.stderr or '').strip()}"
+        ) from error
+
+
 def kill_taskmanager() -> None:
     """SIGKILL the TaskManager container: no shutdown hooks, no final checkpoint."""
-    subprocess.run(["docker", "kill", TASKMANAGER], check=True, capture_output=True)
+    _docker("kill")
 
 
 def start_taskmanager() -> None:
-    subprocess.run(["docker", "start", TASKMANAGER], check=True, capture_output=True)
+    _docker("start")
 
 
 def repeat_final_heartbeats(records: Sequence[ProducedRecord]) -> tuple[ProducedRecord, ...]:
