@@ -1,0 +1,58 @@
+{
+  "benchmark": "checkpoints",
+  "config": {
+    "accounts": [
+      10000,
+      100000
+    ],
+    "checkpoint_interval_ms": 2000,
+    "fill_rate_events_per_s": 162.16481842188853,
+    "parallelism": 2,
+    "python_bundle_size": 1,
+    "rate_events_per_s": 108.10987894792568,
+    "seed": 1,
+    "state_backend": "rocksdb, incremental",
+    "steady_s": 180
+  },
+  "machine": "m2-docker-8cpu-8g",
+  "results": {
+    "accounts_10000": {
+      "accounts": 10000,
+      "checkpointed_size_bytes": {
+        "max": 3972912.0,
+        "median": 349573.0
+      },
+      "checkpoints": 90,
+      "duration_ms": {
+        "max": 210.0,
+        "median": 113.5
+      },
+      "failed": 0,
+      "fill_seconds": 65.68682854203507,
+      "state_size_bytes": {
+        "max": 4211224.0,
+        "median": 3030150.0
+      }
+    },
+    "accounts_100000": {
+      "accounts": 100000,
+      "checkpointed_size_bytes": {
+        "max": 11783326.0,
+        "median": 843507.0
+      },
+      "checkpoints": 90,
+      "duration_ms": {
+        "max": 233.0,
+        "median": 137.0
+      },
+      "failed": 0,
+      "fill_seconds": 619.675769332971,
+      "state_size_bytes": {
+        "max": 18704791.0,
+        "median": 17506916.0
+      }
+    }
+  },
+  "started_at": "2026-11-25T16:57:51Z",
+  "weir_commit": "b4a9c0ebaf2a5a83b8dd28c492cb2fe031360217"
+}
