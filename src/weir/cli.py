@@ -60,7 +60,9 @@ def _job_cancel(args: argparse.Namespace) -> int:
 def _run(args: argparse.Namespace) -> int:
     from weir.harness.scenario_run import run_scenario
 
-    result = run_scenario(args.seed, env=dict(item.split("=", 1) for item in args.env))
+    result = run_scenario(
+        args.seed, env=dict(item.split("=", 1) for item in args.env), kills=args.kills
+    )
     for topic, (want, got) in result.report.per_topic.items():
         print(f"{topic}: expected {want}, committed {got}")
     print(
@@ -76,7 +78,51 @@ def _run(args: argparse.Namespace) -> int:
     for topic, records in result.report.unexpected.items():
         for record in records:
             print(f"unexpected in {topic}: {record!r}", file=sys.stderr)
-    return 0 if result.report.equal else 1
+    if result.behind_watermark:
+        print(
+            f"{result.behind_watermark} on-time events fell behind the watermark", file=sys.stderr
+        )
+    short_of_restores = result.restored_checkpoints < args.kills
+    if short_of_restores:
+        print(
+            f"{args.kills} kills but only {result.restored_checkpoints} restores from a checkpoint",
+            file=sys.stderr,
+        )
+    ok = result.report.equal and not result.behind_watermark and not short_of_restores
+    return 0 if ok else 1
+
+
+def _demo(_args: argparse.Namespace) -> int:
+    from weir.demo import (
+        DEMO_SPEC,
+        SAMPLE_COUNT,
+        describe_decision,
+        format_counts,
+        sample_decisions,
+    )
+    from weir.harness.scenario_run import run_scenario
+
+    print("replaying a 100-account, 30-minute scenario through the running Flink job ...")
+    result = run_scenario(DEMO_SPEC.seed, spec=DEMO_SPEC)
+    print("committed records per output topic:")
+    for line in format_counts(result.report):
+        print(f"  {line}")
+    print(f"{SAMPLE_COUNT} sample decisions:")
+    for raw in sample_decisions(result.actual.decisions):
+        print(f"  {describe_decision(raw)}")
+    if not result.report.equal or result.behind_watermark:
+        print(
+            f"the stream's output differs from the reference (equal={result.report.equal}, "
+            f"behind_watermark={result.behind_watermark})",
+            file=sys.stderr,
+        )
+        return 1
+    print(
+        f"the stream's output matches the reference byte for byte; "
+        f"{result.behind_watermark} on-time events fell behind the watermark "
+        f"({result.seconds:.0f} s)"
+    )
+    return 0
 
 
 def _archive(args: argparse.Namespace) -> int:
@@ -338,7 +384,13 @@ def build_parser() -> argparse.ArgumentParser:
     run = commands.add_parser("run", help="replay a seeded scenario and compare with the reference")
     run.add_argument("--seed", type=int, required=True)
     run.add_argument("--env", action="append", default=[], metavar="NAME=VALUE")
+    run.add_argument(
+        "--kills", type=int, default=0, help="kill the TaskManager this many times during the run"
+    )
     run.set_defaults(handler=_run)
+
+    demo = commands.add_parser("demo", help="run a small scenario through the stack and summarise")
+    demo.set_defaults(handler=_demo)
 
     archive = commands.add_parser("archive", help="archive every weir topic to Parquet")
     archive.add_argument("--bootstrap", default=os.environ.get("WEIR_BOOTSTRAP", DEFAULT_BOOTSTRAP))

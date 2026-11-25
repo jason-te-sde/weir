@@ -18,13 +18,49 @@ def test_run_prints_why_the_outputs_stopped_short(
     empty = Outputs((), (), (), ())
     stalled = "watermark at {'0.currentInputWatermark': '5'}: committed counts have not grown"
 
-    def fake_run(seed: int, env: dict[str, str] | None = None) -> scenario_run.RunResult:
+    def fake_run(
+        seed: int, env: dict[str, str] | None = None, kills: int = 0
+    ) -> scenario_run.RunResult:
         report = Report(False, {"decisions": (1, 0)}, {"decisions": [b"{}"]}, {})
         return scenario_run.RunResult(report, empty, empty, 0, 0, 0, 1.0, stalled=stalled)
 
     monkeypatch.setattr(scenario_run, "run_scenario", fake_run)
     assert cli.main(["run", "--seed", "1"]) == 1
     assert f"stalled: {stalled}" in capsys.readouterr().err
+
+
+def test_run_passes_the_kill_count_and_fails_on_a_record_behind_the_watermark(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    empty = Outputs((), (), (), ())
+    seen: list[int] = []
+
+    def fake_run(
+        seed: int, env: dict[str, str] | None = None, kills: int = 0
+    ) -> scenario_run.RunResult:
+        seen.append(kills)
+        return scenario_run.RunResult(Report(True, {}, {}, {}), empty, empty, 2, 0, 0, 1.0)
+
+    monkeypatch.setattr(scenario_run, "run_scenario", fake_run)
+    assert cli.main(["run", "--seed", "1", "--kills", "10"]) == 1
+    assert seen == [10]
+    assert "2 on-time events fell behind the watermark" in capsys.readouterr().err
+
+
+def test_run_fails_when_the_kills_did_not_each_cause_a_restore(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    empty = Outputs((), (), (), ())
+
+    def fake_run(
+        seed: int, env: dict[str, str] | None = None, kills: int = 0
+    ) -> scenario_run.RunResult:
+        return scenario_run.RunResult(Report(True, {}, {}, {}), empty, empty, 0, 2, 0, 1.0)
+
+    monkeypatch.setattr(scenario_run, "run_scenario", fake_run)
+    assert cli.main(["run", "--seed", "1", "--kills", "3"]) == 1
+    assert "3 kills but only 2 restores" in capsys.readouterr().err
+    assert cli.main(["run", "--seed", "1", "--kills", "2"]) == 0
 
 
 def _archive_rows(

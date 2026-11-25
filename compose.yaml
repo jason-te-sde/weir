@@ -93,8 +93,11 @@ services:
     image: weir-tools:local
     volumes:
       - ./:/workspace
+      # `weir demo` submits the Flink job through the Docker client in this image.
+      - /var/run/docker.sock:/var/run/docker.sock
     environment:
       WEIR_BOOTSTRAP: kafka:9092
+      WEIR_FLINK_REST: http://jobmanager:8081
 
 volumes:
   checkpoints:

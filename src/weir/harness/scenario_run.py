@@ -105,8 +105,12 @@ def run_scenario(
     env: Mapping[str, str] | None = None,
     kills: int = 0,
     timeout_s: int = 1200,
+    spec: ScenarioSpec | None = None,
 ) -> RunResult:
-    """Run one seeded scenario through the Flink job and compare it with the reference."""
+    """Run one seeded scenario through the Flink job and compare it with the reference.
+
+    `spec` replaces the default scenario of the seed (the quickstart demo runs a smaller one).
+    """
     started = time.monotonic()
     bootstrap = os.environ.get("WEIR_BOOTSTRAP", "localhost:19092")
     rest = FlinkRest(os.environ.get("WEIR_FLINK_REST", "http://localhost:8081"))
@@ -116,7 +120,7 @@ def run_scenario(
     job_env = {**(env or {}), "WEIR_SETTLE_WINDOW_MS": str(SETTLE_WINDOW_MS)}
     job_id = job_control.submit(job_env)
     try:
-        return _run_submitted(job_id, rest, bootstrap, seed, kills, timeout_s, started)
+        return _run_submitted(job_id, rest, bootstrap, seed, kills, timeout_s, started, spec)
     finally:
         job_control.cancel_all(rest)
 
@@ -157,11 +161,12 @@ def _run_submitted(
     kills: int,
     timeout_s: int,
     started: float,
+    spec: ScenarioSpec | None = None,
 ) -> RunResult:
     job_control.wait_running(job_id, rest=rest)
 
     cfg = Config(settle_window_ms=SETTLE_WINDOW_MS)
-    records = generate(ScenarioSpec(seed), cfg)
+    records = generate(spec or ScenarioSpec(seed), cfg)
     expected = run(records, cfg)
     produce(records, bootstrap)
 
