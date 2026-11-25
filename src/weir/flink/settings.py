@@ -1,5 +1,7 @@
 """The Flink configuration of the job, free of PyFlink imports so that tests can read it."""
 
+from collections.abc import Mapping
+
 PYTHON = "/opt/venv/bin/python"
 
 FLINK_SETTINGS: dict[str, str] = {
@@ -17,3 +19,19 @@ FLINK_SETTINGS: dict[str, str] = {
     "restart-strategy.fixed-delay.attempts": "1000",
     "restart-strategy.fixed-delay.delay": "2 s",
 }
+
+
+def settings_from_env(env: Mapping[str, str]) -> dict[str, str]:
+    """FLINK_SETTINGS with the checkpoint interval taken from WEIR_CHECKPOINT_MS if it is set."""
+    settings = dict(FLINK_SETTINGS)
+    raw = env.get("WEIR_CHECKPOINT_MS")
+    if raw is None:
+        return settings
+    try:
+        interval_ms = int(raw)
+    except ValueError:
+        raise ValueError(f"WEIR_CHECKPOINT_MS={raw!r} is not an integer") from None
+    if interval_ms < 1:
+        raise ValueError(f"WEIR_CHECKPOINT_MS={raw!r} is below the limit: at least 1 ms")
+    settings["execution.checkpointing.interval"] = f"{interval_ms} ms"
+    return settings

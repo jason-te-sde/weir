@@ -24,6 +24,10 @@ class ScenarioSpec:
     partitions: int = 4
     base_arrival_ms: int = 1_767_225_600_000
     heartbeat_every_ms: int = 60_000
+    # False leaves only the normal disorder: no late events, duplicates, ghost settlements,
+    # scripted cases or rejected records.
+    anomalies: bool = True
+    auths_per_account: tuple[int, int] = (10, 100)
 
 
 @dataclass(frozen=True)
@@ -55,6 +59,11 @@ class _Builder:
         if late:
             return self.rng.randint(lateness + 1, _MAX_LATE_LAG_MS)
         return self.rng.randint(0, lateness)
+
+    def anomaly(self, probability: float) -> bool:
+        """Roll for an anomaly; the roll is always drawn, so seeded scenarios keep their bytes."""
+        roll = self.rng.random()
+        return self.spec.anomalies and roll < probability
 
     def push(self, partition: int, arrival: int, value: bytes) -> None:
         self.items.append(_Item(partition, arrival, len(self.items), value))
@@ -136,10 +145,10 @@ class _Builder:
             when = auth.event_time - rng.randint(1, 30_000)
         else:
             when = auth.event_time + self.settle_gap()
-        first = self.settle(auth, amount, when, late=rng.random() < 0.02)
+        first = self.settle(auth, amount, when, late=self.anomaly(0.02))
         if roll >= 0.78:
             self.settle(auth, amount, when + rng.randint(1, 600_000))
-        if rng.random() < 0.01:
+        if self.anomaly(0.01):
             self.duplicate(first)
 
     def regular_accounts(self) -> None:
@@ -148,7 +157,7 @@ class _Builder:
         for i in range(spec.accounts):
             account_id = f"acct-{i:04d}"
             favourites = [self.merchant(rng.randrange(spec.merchants)) for _ in range(3)]
-            for _ in range(rng.randint(10, 100)):
+            for _ in range(rng.randint(*spec.auths_per_account)):
                 when = spec.base_arrival_ms + rng.randrange(spec.duration_ms)
                 merchant = (
                     rng.choice(favourites)
@@ -156,15 +165,15 @@ class _Builder:
                     else self.merchant(rng.randrange(spec.merchants))
                 )
                 auth = self.auth(
-                    account_id, merchant, self.amount(), when, late=rng.random() < 0.015
+                    account_id, merchant, self.amount(), when, late=self.anomaly(0.015)
                 )
                 self.settlements(auth)
                 roll = rng.random()
-                if roll < 0.01:
+                if self.spec.anomalies and roll < 0.01:
                     self.duplicate(auth)
-                elif roll < 0.013:
+                elif self.spec.anomalies and roll < 0.013:
                     self.duplicate(auth, conflicting=True)
-            if rng.random() < 0.5:
+            if self.anomaly(0.5):
                 # A settlement whose authorization never existed.
                 n = self.new_id()
                 ghost = Auth(
@@ -181,6 +190,8 @@ class _Builder:
                 self.settle(ghost, self.amount(), when)
 
     def scripted(self) -> None:
+        if not self.spec.anomalies:
+            return
         base = self.spec.base_arrival_ms
         rng = self.rng
 
@@ -238,6 +249,8 @@ class _Builder:
                 self.settle(auth, auth.amount_minor, auth.event_time + self.settle_gap())
 
     def rejected(self) -> None:
+        if not self.spec.anomalies:
+            return
         rng = self.rng
         spec = self.spec
         skew = self.cfg.future_skew_ms
@@ -318,7 +331,7 @@ def generate(
     last_data = max(item.arrival for item in builder.items)
     flush = (
         builder.max_event_time
-        + cfg.long_window_ms
+        + max(cfg.long_window_ms, cfg.dedup_horizon_ms)
         + cfg.settle_window_ms
         + cfg.allowed_lateness_ms
         + 2

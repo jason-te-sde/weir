@@ -4,11 +4,12 @@ from collections.abc import Iterator
 
 import pytest
 
+from weir.core.config import Config
 from weir.core.decode import decode
 from weir.core.model import Auth, Heartbeat, ProducedRecord, Rejected, Settle
 from weir.gen.ingest import partition_for
 from weir.gen.scenario import ScenarioSpec, generate
-from weir.reference.runtime import Outputs
+from weir.reference.runtime import Outputs, run
 
 from .conftest import CFG2H
 
@@ -229,3 +230,57 @@ def test_every_required_case_appears(
 
     missing = _missing(checks)
     assert not missing, f"scenario lacks: {missing}"
+
+
+def test_flush_waits_for_the_longer_of_the_long_window_and_the_dedup_horizon() -> None:
+    cfg = Config(settle_window_ms=7_200_000, dedup_horizon_ms=2 * DAY)
+    now = 4_000_000_000_000
+    records = generate(ScenarioSpec(1, accounts=20), cfg, now_ms=now)
+    max_event_time = max(
+        item.event_time
+        for _, item in _decoded_with(records, cfg)
+        if isinstance(item, (Auth, Settle))
+    )
+    flush = max_event_time + 2 * DAY + 7_200_000 + cfg.allowed_lateness_ms + 2
+    assert {r.arrival_time for r in records if r.partition == 0}.issuperset({flush})
+    assert max(r.arrival_time for r in records) == flush
+
+
+def _decoded_with(
+    records: tuple[ProducedRecord, ...], cfg: Config
+) -> Iterator[tuple[ProducedRecord, Auth | Settle | Heartbeat | Rejected]]:
+    for rec in records:
+        yield rec, decode(rec.value, rec.arrival_time, cfg)
+
+
+def test_anomalies_off_leaves_only_normal_disorder() -> None:
+    records = generate(ScenarioSpec(1, accounts=60, anomalies=False), CFG2H)
+    out = run(records, CFG2H)
+    assert out.late == () and out.dlq == ()
+    seen: set[str] = set()
+    for _, item in _decoded(records):
+        if isinstance(item, (Auth, Settle)):
+            assert item.event_id not in seen, "a duplicate"
+            seen.add(item.event_id)
+            assert 0 <= _lag(item) <= CFG2H.allowed_lateness_ms
+        assert not isinstance(item, Rejected)
+    assert not any(
+        i.account_id in {"acct-hot", "acct-late"}
+        for _, i in _decoded(records)
+        if isinstance(i, (Auth, Settle))
+    )
+
+
+def test_anomalies_default_to_on_and_do_not_change_the_seeded_bytes(
+    default_scenario: tuple[ProducedRecord, ...],
+) -> None:
+    assert ScenarioSpec(1).anomalies is True
+    assert generate(ScenarioSpec(1, anomalies=True), CFG2H) == default_scenario
+
+
+def test_auths_per_account_sets_the_size() -> None:
+    records = generate(
+        ScenarioSpec(1, accounts=100, anomalies=False, auths_per_account=(3, 3)), CFG2H
+    )
+    auths = [i for _, i in _decoded(records) if isinstance(i, Auth)]
+    assert len(auths) == 300

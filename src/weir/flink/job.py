@@ -24,7 +24,7 @@ from weir.flink.functions import (
     auth_key,
 )
 from weir.flink.guards import check_source_parallelism, check_transaction_timeout
-from weir.flink.settings import FLINK_SETTINGS
+from weir.flink.settings import settings_from_env
 
 EVENTS_TOPIC = "weir.events"
 DEFAULT_BOOTSTRAP = "kafka:9092"
@@ -84,7 +84,7 @@ def main() -> None:
     timeout_ms = int(os.environ.get("WEIR_TXN_TIMEOUT_MS", str(DEFAULT_TXN_TIMEOUT_MS)))
 
     conf = Configuration()
-    for key, value in FLINK_SETTINGS.items():
+    for key, value in settings_from_env(os.environ).items():
         conf.set_string(key, value)
     env = StreamExecutionEnvironment.get_execution_environment()
     env.configure(conf)

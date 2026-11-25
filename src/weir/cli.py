@@ -2,6 +2,8 @@ import argparse
 import json
 import os
 import sys
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 from weir.harness import job_control
@@ -162,6 +164,148 @@ def _alerts_list(args: argparse.Namespace) -> int:
     return 0
 
 
+def _bench_common(args: argparse.Namespace) -> tuple[str, FlinkRest, str, Path]:
+    started = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return args.bootstrap, FlinkRest(args.flink_rest), started, Path(args.out)
+
+
+def _bench_rate(args: argparse.Namespace) -> float:
+    from weir.bench.throughput import rate_from_throughput
+
+    if args.rate is not None:
+        return float(args.rate)
+    if args.from_throughput is None:
+        raise SystemExit("give --rate or --from-throughput")
+    return rate_from_throughput(Path(args.from_throughput), 2, args.fraction)
+
+
+def _bench_done(path: Path) -> int:
+    print(f"wrote {path}")
+    return 0
+
+
+def _bench_throughput(args: argparse.Namespace) -> int:
+    from weir.bench.stats import write_result
+    from weir.bench.throughput import run_throughput
+
+    bootstrap, rest, started, out = _bench_common(args)
+    config, results = run_throughput(
+        bootstrap,
+        rest,
+        args.events,
+        args.parallelism,
+        args.runs,
+        seed=args.seed,
+        accounts=args.accounts,
+        progress=print,
+    )
+    return _bench_done(write_result(out, "throughput", args.machine, config, results, started))
+
+
+def _bench_latency(args: argparse.Namespace) -> int:
+    from weir.bench.latency import run_latency
+    from weir.bench.stats import write_result
+
+    bootstrap, rest, started, out = _bench_common(args)
+    config, results = run_latency(
+        bootstrap,
+        rest,
+        _bench_rate(args),
+        args.checkpoint_ms,
+        accounts=args.accounts,
+        warmup_s=args.warmup,
+        measure_s=args.seconds,
+        seed=args.seed,
+        progress=print,
+    )
+    return _bench_done(write_result(out, "latency", args.machine, config, results, started))
+
+
+def _bench_checkpoints(args: argparse.Namespace) -> int:
+    from weir.bench.checkpoints import run_checkpoints
+    from weir.bench.stats import write_result
+
+    bootstrap, rest, started, out = _bench_common(args)
+    config, results = run_checkpoints(
+        bootstrap,
+        rest,
+        _bench_rate(args),
+        args.accounts,
+        steady_s=args.seconds,
+        seed=args.seed,
+        progress=print,
+    )
+    return _bench_done(write_result(out, "checkpoints", args.machine, config, results, started))
+
+
+def _bench_recovery(args: argparse.Namespace) -> int:
+    from weir.bench.recovery import run_recovery
+    from weir.bench.stats import write_result
+
+    bootstrap, rest, started, out = _bench_common(args)
+    config, results = run_recovery(
+        bootstrap,
+        rest,
+        _bench_rate(args),
+        args.kills,
+        accounts=args.accounts,
+        warmup_s=args.warmup,
+        settle_s=args.settle,
+        seed=args.seed,
+        progress=print,
+    )
+    return _bench_done(write_result(out, "recovery", args.machine, config, results, started))
+
+
+def _add_bench_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    bench = commands.add_parser("bench", help="measure throughput, latency, checkpoints, recovery")
+    kinds = bench.add_subparsers(dest="bench_command", required=True)
+
+    def kind(
+        name: str, help_text: str, handler: Callable[[argparse.Namespace], int], *, rate: bool
+    ) -> argparse.ArgumentParser:
+        command = kinds.add_parser(name, help=help_text)
+        command.add_argument(
+            "--bootstrap", default=os.environ.get("WEIR_BOOTSTRAP", DEFAULT_BOOTSTRAP)
+        )
+        command.add_argument(
+            "--flink-rest", default=os.environ.get("WEIR_FLINK_REST", DEFAULT_FLINK_REST)
+        )
+        command.add_argument("--machine", default=os.environ.get("WEIR_MACHINE", "local"))
+        command.add_argument("--out", default="bench/results", metavar="DIR")
+        command.add_argument("--seed", type=int, default=1)
+        if rate:
+            command.add_argument("--rate", type=float, help="events per second")
+            command.add_argument(
+                "--from-throughput", metavar="FILE", help="take --fraction of its p2 median"
+            )
+            command.add_argument("--fraction", type=float, default=0.5)
+        command.set_defaults(handler=handler)
+        return command
+
+    throughput = kind("throughput", "B1: drain a preloaded topic", _bench_throughput, rate=False)
+    throughput.add_argument("--events", type=int, default=1_000_000)
+    throughput.add_argument("--parallelism", type=int, nargs="+", default=[1, 2, 4])
+    throughput.add_argument("--runs", type=int, default=3)
+    throughput.add_argument("--accounts", type=int, default=20_000)
+
+    latency = kind("latency", "B2: end-to-end latency", _bench_latency, rate=True)
+    latency.add_argument("--checkpoint-ms", type=int, nargs="+", default=[1000, 5000])
+    latency.add_argument("--seconds", type=float, default=300)
+    latency.add_argument("--warmup", type=float, default=60)
+    latency.add_argument("--accounts", type=int, default=20_000)
+
+    checkpoints = kind("checkpoints", "B3: checkpoint cost", _bench_checkpoints, rate=True)
+    checkpoints.add_argument("--accounts", type=int, nargs="+", default=[10_000, 100_000])
+    checkpoints.add_argument("--seconds", type=float, default=180)
+
+    recovery = kind("recovery", "B4: time to recover from a kill", _bench_recovery, rate=True)
+    recovery.add_argument("--kills", type=int, default=10)
+    recovery.add_argument("--warmup", type=float, default=60)
+    recovery.add_argument("--settle", type=float, default=30)
+    recovery.add_argument("--accounts", type=int, default=20_000)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="weir")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -232,6 +376,7 @@ def build_parser() -> argparse.ArgumentParser:
     listing = alerts_commands.add_parser("list", help="print the stored alerts")
     listing.add_argument("--db", required=True, metavar="FILE")
     listing.set_defaults(handler=_alerts_list)
+    _add_bench_parser(commands)
     return parser
 
 

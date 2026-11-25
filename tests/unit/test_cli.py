@@ -91,3 +91,15 @@ def test_alerts_list_names_a_missing_database(
     missing = tmp_path / "none.db"
     assert cli.main(["alerts", "list", "--db", str(missing)]) == 1
     assert str(missing) in capsys.readouterr().err
+
+
+def test_bench_commands_parse_their_options() -> None:
+    parser = cli.build_parser()
+    args = parser.parse_args(
+        ["bench", "throughput", "--events", "20000", "--parallelism", "2", "--runs", "1"]
+    )
+    assert (args.events, args.parallelism, args.runs, args.machine) == (20000, [2], 1, "local")
+    args = parser.parse_args(["bench", "latency", "--rate", "120", "--checkpoint-ms", "1000"])
+    assert (args.rate, args.checkpoint_ms, args.seconds) == (120.0, [1000], 300)
+    args = parser.parse_args(["bench", "recovery", "--from-throughput", "t.json"])
+    assert (args.kills, args.fraction) == (10, 0.5)
