@@ -3,7 +3,9 @@ from typing import Literal
 import pytest
 
 from weir.core.codec import canonical
+from weir.core.model import ProducedRecord
 from weir.harness import scenario_run
+from weir.harness.flink_rest import FlinkRest
 from weir.reference.runtime import Outputs
 
 
@@ -67,3 +69,12 @@ def test_uncommitted_duplicates_are_repeated_decisions_in_an_uncommitted_read(
     monkeypatch.setattr(scenario_run, "read_all", read_all)
     assert scenario_run.uncommitted_duplicates("b") == 2
     assert reads == [("weir.decisions", "read_uncommitted")]
+
+
+def test_a_run_without_kills_needs_no_final_heartbeats() -> None:
+    # Restart heartbeats are only for runs that kill; a scenario need not end in heartbeats.
+    records = [ProducedRecord(0, 0, 5, canonical({"type": "auth"}))]
+    rest = FlinkRest("http://127.0.0.1:9")
+    assert scenario_run._kill_phase("job", rest, "b", 1, 0, records, 100, 60) == []
+    with pytest.raises(ValueError, match="not a heartbeat"):
+        scenario_run._kill_phase("job", rest, "b", 1, 1, records, 100, 60)

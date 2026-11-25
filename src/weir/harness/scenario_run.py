@@ -1,11 +1,12 @@
 import json
 import os
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 from weir.core.config import Config
+from weir.core.model import ProducedRecord
 from weir.gen.scenario import ScenarioSpec, generate
 from weir.harness import crash, job_control
 from weir.harness.compare import TOPIC_FIELDS, Report, diff
@@ -120,6 +121,34 @@ def run_scenario(
         job_control.cancel_all(rest)
 
 
+def _kill_phase(
+    job_id: str,
+    rest: FlinkRest,
+    bootstrap: str,
+    seed: int,
+    kills: int,
+    records: Sequence[ProducedRecord],
+    total: int,
+    timeout_s: int,
+) -> list[int]:
+    """Kill the TaskManager at `kills` seeded points of `total` committed decisions."""
+    if kills == 0:
+        return []
+    beats = crash.repeat_final_heartbeats(records)
+
+    def restart() -> None:
+        crash.start_taskmanager()
+        produce(beats, bootstrap)
+
+    return crash.kill_at_points(
+        crash.kill_points(seed, kills, total),
+        lambda: len(read_all(bootstrap, "weir.decisions", "read_committed")),
+        deadline_s=timeout_s,
+        restored=lambda: int(rest.checkpoints(job_id)["counts"]["restored"]),
+        start=restart,
+    )
+
+
 def _run_submitted(
     job_id: str,
     rest: FlinkRest,
@@ -136,19 +165,8 @@ def _run_submitted(
     expected = run(records, cfg)
     produce(records, bootstrap)
 
-    beats = crash.repeat_final_heartbeats(records)
-
-    def restart() -> None:
-        crash.start_taskmanager()
-        produce(beats, bootstrap)
-
-    points = crash.kill_points(seed, kills, len(expected.decisions))
-    killed_at = crash.kill_at_points(
-        points,
-        lambda: len(read_all(bootstrap, "weir.decisions", "read_committed")),
-        deadline_s=timeout_s,
-        restored=lambda: int(rest.checkpoints(job_id)["counts"]["restored"]),
-        start=restart,
+    killed_at = _kill_phase(
+        job_id, rest, bootstrap, seed, kills, records, len(expected.decisions), timeout_s
     )
 
     def stall() -> str:
