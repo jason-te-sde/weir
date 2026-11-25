@@ -43,6 +43,14 @@ def check(root: Path) -> list[str]:
             if match:
                 compare(f"{rel}:{number}", match.group(1), match.group(2))
 
+    lock = root / "uv.lock"
+    if "CONFLUENT_KAFKA_VERSION" in pins and lock.exists():
+        locked = re.search(
+            r'^name = "confluent-kafka"\nversion = "([^"]+)"', lock.read_text(), re.MULTILINE
+        )
+        if locked:
+            compare("uv.lock", "CONFLUENT_KAFKA_VERSION", locked.group(1))
+
     compose = root / "compose.yaml"
     for number, line in enumerate(compose.read_text().splitlines(), start=1):
         match = IMAGE_LINE.match(line)

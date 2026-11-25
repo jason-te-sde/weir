@@ -1,4 +1,5 @@
 import json
+import urllib.parse
 import urllib.request
 from typing import Any, cast
 
@@ -39,18 +40,22 @@ class FlinkRest:
             names = [v["name"] for v in vertices]
             raise LookupError(f"no vertex name starts with {vertex_name_prefix!r}; have {names}")
         vertex = matches[0]
-        base = f"/jobs/{job_id}/vertices/{vertex['id']}/subtasks/metrics"
-        available = [m["id"] for m in self._request(base)]
-        chosen = [m for m in available if m.endswith(metric_suffix)]
-        if not chosen:
-            raise LookupError(f"no metric ends with {metric_suffix!r} on vertex {vertex['name']!r}")
-        metric = chosen[0]
-        parallelism = int(vertex["parallelism"])
         found: list[str] = []
-        for subtask in range(parallelism):
-            path = f"/jobs/{job_id}/vertices/{vertex['id']}/subtasks/{subtask}/metrics?get={metric}"
-            reply = self._request(path)
-            found.append(str(reply[0]["value"]) if reply else "")
+        for subtask in range(int(vertex["parallelism"])):
+            where = f"vertex {vertex['name']!r} subtask {subtask}"
+            base = f"/jobs/{job_id}/vertices/{vertex['id']}/subtasks/{subtask}/metrics"
+            candidates = [m["id"] for m in self._request(base) if m["id"].endswith(metric_suffix)]
+            if not candidates:
+                raise LookupError(f"no metric ends with {metric_suffix!r} on {where}")
+            if len(candidates) > 1:
+                raise LookupError(
+                    f"{len(candidates)} metrics end with {metric_suffix!r} on {where}: {candidates}"
+                )
+            metric = candidates[0]
+            reply = self._request(f"{base}?{urllib.parse.urlencode({'get': metric})}")
+            if not reply:
+                raise LookupError(f"empty reply for metric {metric!r} on {where}")
+            found.append(str(reply[0]["value"]))
         return found
 
     def cancel(self, job_id: str) -> None:

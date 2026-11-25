@@ -66,3 +66,16 @@ def test_agreeing_pins_pass(tmp_path: Path) -> None:
 def test_repository_pins_agree() -> None:
     result = _run(SCRIPT.parents[1])
     assert result.returncode == 0, result.stderr
+
+
+def test_detects_lockfile_mismatch(tmp_path: Path) -> None:
+    _fixture(
+        tmp_path,
+        "CONFLUENT_KAFKA_VERSION=2.16.2\nKAFKA_IMAGE=apache/kafka:4.2.2\n",
+        "FROM scratch\n",
+    )
+    (tmp_path / "uv.lock").write_text('[[package]]\nname = "confluent-kafka"\nversion = "2.17.0"\n')
+    result = _run(tmp_path)
+    assert result.returncode == 1
+    assert "2.16.2" in result.stderr
+    assert "2.17.0" in result.stderr

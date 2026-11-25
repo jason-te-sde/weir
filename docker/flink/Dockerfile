@@ -2,6 +2,7 @@ ARG FLINK_IMAGE=flink:2.2.1-java17
 FROM ${FLINK_IMAGE}
 
 ARG PYFLINK_VERSION=2.2.1
+ARG CONFLUENT_KAFKA_VERSION=2.16.2
 ARG KAFKA_CONNECTOR_VERSION=5.0.0-2.2
 ARG KAFKA_CONNECTOR_SHA512=8340ab056b30d6d55b43fff9e13a61294e26d94d184b749db3dc648ec484e75c06076e35888eeb26473040a0c6f953e12727ac9f5935d2f2b831db20d803da54
 
@@ -14,7 +15,7 @@ RUN apt-get update \
 
 RUN python3.12 -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir --upgrade pip setuptools wheel \
- && /opt/venv/bin/pip install --no-cache-dir "apache-flink==${PYFLINK_VERSION}" confluent-kafka
+ && /opt/venv/bin/pip install --no-cache-dir "apache-flink==${PYFLINK_VERSION}" "confluent-kafka==${CONFLUENT_KAFKA_VERSION}"
 
 RUN curl -fsSL -o /opt/flink/lib/flink-sql-connector-kafka.jar \
       "https://repo1.maven.org/maven2/org/apache/flink/flink-sql-connector-kafka/${KAFKA_CONNECTOR_VERSION}/flink-sql-connector-kafka-${KAFKA_CONNECTOR_VERSION}.jar" \
