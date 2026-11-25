@@ -1,6 +1,8 @@
 import argparse
+import json
 import os
 import sys
+from pathlib import Path
 
 from weir.harness import job_control
 from weir.harness.flink_rest import FlinkRest
@@ -74,6 +76,39 @@ def _run(args: argparse.Namespace) -> int:
     return 0 if result.report.equal else 1
 
 
+def _archive(args: argparse.Namespace) -> int:
+    from weir.batch.archive import archive
+
+    counts = archive(args.bootstrap, TOPICS, Path(args.out))
+    for topic, count in counts.items():
+        print(f"{topic}: {count} records")
+    print(f"archived to {args.out}")
+    return 0
+
+
+def _backfill(args: argparse.Namespace) -> int:
+    from weir.batch.archive import read_values
+    from weir.batch.backfill import run_backfill
+    from weir.batch.reconcile import report
+    from weir.core.config import Config
+    from weir.reference.runtime import Outputs
+
+    archive_dir = Path(args.archive)
+    cfg = Config.from_env(os.environ)
+    stream = Outputs(*(tuple(sorted(read_values(archive_dir, topic))) for topic in TOPICS[1:]))
+    result = report(
+        stream,
+        run_backfill(archive_dir, cfg, exclude_late=True),
+        run_backfill(archive_dir, cfg, exclude_late=False),
+        stream.late,
+        cfg,
+    )
+    text = json.dumps(result, indent=2, sort_keys=True)
+    Path(args.out).write_text(text + "\n", encoding="utf-8")
+    print(text)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="weir")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -107,6 +142,18 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--seed", type=int, required=True)
     run.add_argument("--env", action="append", default=[], metavar="NAME=VALUE")
     run.set_defaults(handler=_run)
+
+    archive = commands.add_parser("archive", help="archive every weir topic to Parquet")
+    archive.add_argument("--bootstrap", default=os.environ.get("WEIR_BOOTSTRAP", DEFAULT_BOOTSTRAP))
+    archive.add_argument("--out", required=True, metavar="DIR")
+    archive.set_defaults(handler=_archive)
+
+    backfill = commands.add_parser(
+        "backfill", help="recompute the outputs in PySpark and compare them with the stream"
+    )
+    backfill.add_argument("--archive", required=True, metavar="DIR")
+    backfill.add_argument("--out", required=True, metavar="FILE")
+    backfill.set_defaults(handler=_backfill)
     return parser
 
 

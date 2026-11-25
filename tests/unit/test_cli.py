@@ -1,8 +1,14 @@
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 
 from weir import cli
 from weir.harness import scenario_run
 from weir.harness.compare import Report
+from weir.harness.topics import TOPICS
 from weir.reference.runtime import Outputs
 
 
@@ -19,3 +25,45 @@ def test_run_prints_why_the_outputs_stopped_short(
     monkeypatch.setattr(scenario_run, "run_scenario", fake_run)
     assert cli.main(["run", "--seed", "1"]) == 1
     assert f"stalled: {stalled}" in capsys.readouterr().err
+
+
+def _archive_rows(
+    monkeypatch: pytest.MonkeyPatch, rows: dict[str, list[tuple[int, int, int, bytes]]]
+):
+    from weir.batch import archive as archive_module
+
+    monkeypatch.setattr(archive_module, "_read_topic", lambda _b, topic, _t: rows.get(topic, []))
+
+
+def test_archive_command_writes_every_topic(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _archive_rows(monkeypatch, {"weir.events": [(0, 0, 5, b"x")]})
+    assert cli.main(["archive", "--bootstrap", "unused:9092", "--out", str(tmp_path)]) == 0
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(f"{t}.parquet" for t in TOPICS)
+    assert "weir.events: 1 records" in capsys.readouterr().out
+
+
+def test_backfill_command_writes_the_report(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from weir.batch.archive import archive
+
+    _archive_rows(monkeypatch, {})
+    archive("unused:9092", TOPICS, tmp_path / "a")
+    calls: list[bool] = []
+
+    def fake_backfill(_dir: Path, _cfg: object, exclude_late: bool) -> Outputs:
+        calls.append(exclude_late)
+        return Outputs((), (), (), ())
+
+    monkeypatch.setitem(
+        sys.modules, "weir.batch.backfill", SimpleNamespace(run_backfill=fake_backfill)
+    )
+    out = tmp_path / "report.json"
+    assert cli.main(["backfill", "--archive", str(tmp_path / "a"), "--out", str(out)]) == 0
+    assert calls == [True, False]
+    written = json.loads(out.read_text(encoding="utf-8"))
+    assert written["late_events"] == 0
+    assert written["excluding_late"]["decisions"] == {"stream": 0, "batch": 0, "mismatches": 0}
+    assert json.loads(capsys.readouterr().out) == written
