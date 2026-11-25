@@ -51,3 +51,7 @@ files = ["src"]
 [[tool.mypy.overrides]]
 module = ["pyflink.*", "pyspark.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["weir.flink.*"]
+disallow_subclassing_any = false

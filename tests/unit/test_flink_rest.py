@@ -63,3 +63,26 @@ def test_no_match_names_vertex_and_subtask() -> None:
     fake = Fake(_replies(["other"], {}))
     with pytest.raises(LookupError, match="Source: events.*subtask 0"):
         fake.vertex_metric("j", "Source", ".numRecordsIn")
+
+
+def test_input_watermarks_are_keyed_by_metric_id() -> None:
+    fake = Fake(
+        {
+            "/jobs/j": JOB,
+            "/jobs/j/vertices/v1/watermarks": [
+                {"id": "0.currentInputWatermark", "value": "5"},
+                {"id": "1.currentInputWatermark", "value": "-9223372036854775808"},
+            ],
+        }
+    )
+    assert fake.input_watermarks("j", "Source") == {
+        "0.currentInputWatermark": "5",
+        "1.currentInputWatermark": "-9223372036854775808",
+    }
+
+
+def test_absent_metric_reads_as_the_given_default() -> None:
+    fake = Fake(_replies(["Source__events.numRecordsOut"], {}))
+    assert fake.vertex_metric("j", "Source", ".numRecordsIn", absent="0") == ["0", "0"]
+    with pytest.raises(LookupError, match="no metric ends with"):
+        fake.vertex_metric("j", "Source", ".numRecordsIn")
