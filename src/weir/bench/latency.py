@@ -4,7 +4,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
-from weir.bench.load import DecisionConsumer, SteadyLoad, job_running
+from weir.bench.load import CheckpointWatcher, DecisionConsumer, SteadyLoad, job_running
 from weir.bench.stats import summary
 from weir.harness.flink_rest import FlinkRest
 
@@ -60,6 +60,8 @@ def run_interval(
         uncommitted = DecisionConsumer(bootstrap, "read_uncommitted")
         load = SteadyLoad(bootstrap, rate, accounts, seed)
         consumers = (committed, uncommitted)
+        watcher = CheckpointWatcher(rest, job_id)
+        watcher.start()
         for consumer in consumers:
             consumer.start()
         load.start()
@@ -77,7 +79,7 @@ def run_interval(
                 if all(measured <= _seen(c) for c in consumers):
                     break
                 time.sleep(1)
-            counts = rest.checkpoints(job_id)["counts"]
+            job = watcher.facts()
         finally:
             load.stop()
             for consumer in consumers:
@@ -85,8 +87,7 @@ def run_interval(
     result: dict[str, Any] = {
         "checkpoint_interval_ms": checkpoint_ms,
         "authorizations_measured": len(measured),
-        "checkpoints_completed": counts["completed"],
-        "checkpoints_failed": counts["failed"],
+        "job": job,
     }
     for name, consumer in (("committed", committed), ("uncommitted", uncommitted)):
         values, missing = latencies_ms(load.arrivals, consumer.receipts, window)

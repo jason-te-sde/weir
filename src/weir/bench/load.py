@@ -10,10 +10,10 @@ import json
 import random
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from confluent_kafka import OFFSET_BEGINNING, Consumer, KafkaError, Producer, TopicPartition
 
@@ -192,9 +192,9 @@ def produce_fill(bootstrap: str, accounts: int, seed: int, rate: float) -> None:
     """One authorization for each of `accounts` accounts, at `rate` events per second.
 
     Each carries the wall clock at the moment it is produced, like every other load event; it puts
-    state for the account into the job. The pace matters: a burst makes the first watermark that
-    passes it fire every timer at once, and the account operator, busy for longer than the sinks'
-    transaction timeout, completes no checkpoint, so the broker aborts the open transactions.
+    state for the account into the job. It is paced below the job's capacity: a burst of 100,000
+    accounts was observed to lose output before ADR 0011 (docs/benchmarks.md, which also says the
+    explanation was inferred from timings).
     """
     if rate <= 0:
         raise ValueError(f"fill rate must be positive, got {rate}")
@@ -383,3 +383,62 @@ def job_running(
         yield job_id
     finally:
         job_control.cancel_all(rest)
+
+
+def merge_history(seen: MutableMapping[int, dict[str, Any]], history: Iterable[Any]) -> None:
+    """Keep each checkpoint by id; Flink lists only the latest few, so callers poll and merge."""
+    for entry in history:
+        seen[int(entry["id"])] = dict(entry)
+
+
+def failed_checkpoints(seen: Mapping[int, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every failed checkpoint seen, with the reason Flink gives for it."""
+    return [
+        {"id": cp, "reason": str(entry.get("failure_message") or "none given")}
+        for cp, entry in sorted(seen.items())
+        if entry["status"] == "FAILED"
+    ]
+
+
+class CheckpointWatcher:
+    """Polls a job's checkpoint history so that no failed checkpoint is missed.
+
+    Flink lists only the latest few checkpoints, so each poll is merged by id. `facts()` is what a
+    result file records about the job: restarts, restores, and every failed checkpoint's reason.
+    """
+
+    def __init__(self, rest: FlinkRest, job_id: str, poll_s: float = 3.0) -> None:
+        self.seen: dict[int, dict[str, Any]] = {}
+        self._rest = rest
+        self._job_id = job_id
+        self._poll_s = poll_s
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="checkpoint-watch", daemon=True)
+
+    def _poll(self) -> None:
+        merge_history(self.seen, self._rest.checkpoints(self._job_id)["history"])
+
+    def _run(self) -> None:
+        while not self._stop.wait(self._poll_s):
+            try:
+                self._poll()
+            except OSError:
+                continue
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def facts(self) -> dict[str, Any]:
+        """Stop watching and describe the job; call it while the job is still running."""
+        self._stop.set()
+        self._thread.join(timeout=10)
+        self._poll()
+        counts = self._rest.checkpoints(self._job_id)["counts"]
+        restarts = self._rest.job_metric(self._job_id, "numRestarts")
+        return {
+            "restarts": None if restarts is None else int(float(restarts)),
+            "restored_checkpoints": counts["restored"],
+            "checkpoints_completed": counts["completed"],
+            "checkpoints_failed": counts["failed"],
+            "failed_checkpoints": failed_checkpoints(self.seen),
+        }

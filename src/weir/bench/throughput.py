@@ -9,7 +9,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from weir.bench.load import DecisionConsumer, ensure_taskmanager, wait_until
+from weir.bench.load import CheckpointWatcher, DecisionConsumer, ensure_taskmanager, wait_until
 from weir.core.config import Config
 from weir.core.model import ProducedRecord
 from weir.gen.scenario import ScenarioSpec, generate
@@ -76,7 +76,7 @@ def run_once(
     *,
     timeout_s: float,
     stall_s: float,
-) -> dict[str, float]:
+) -> dict[str, Any]:
     """One drain: reset the topics, preload, submit, and time RUNNING to all decisions committed."""
     ensure_taskmanager(rest)
     job_control.cancel_all(rest)
@@ -87,6 +87,8 @@ def run_once(
     try:
         job_id = job_control.submit({"WEIR_SETTLE_WINDOW_MS": str(SETTLE_WINDOW_MS)}, parallelism)
         job_control.wait_running(job_id, rest=rest)
+        watcher = CheckpointWatcher(rest, job_id)
+        watcher.start()
         started = time.monotonic()
         consumer.last_progress = started
 
@@ -112,6 +114,7 @@ def run_once(
             raise RuntimeError(
                 f"committed {consumer.count} decisions, expected exactly {decisions}"
             )
+        job = watcher.facts()
     finally:
         job_control.cancel_all(rest)
         consumer.stop()
@@ -119,6 +122,7 @@ def run_once(
         "seconds": seconds,
         "events_per_s": events / seconds,
         "decisions_per_s": decisions / seconds,
+        "job": job,
     }
 
 
@@ -150,7 +154,7 @@ def run_throughput(
     }
     results: dict[str, Any] = {}
     for parallelism in parallelisms:
-        measured: list[dict[str, float]] = []
+        measured: list[dict[str, Any]] = []
         for run in range(1, runs + 1):
             one = run_once(
                 bootstrap,

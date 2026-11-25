@@ -175,3 +175,17 @@ def test_a_taskmanager_that_vanishes_during_the_pause_is_started_again() -> None
 def test_a_taskmanager_that_never_registers_is_reported() -> None:
     with pytest.raises(TimeoutError, match="no TaskManager registered 0 s after starting it"):
         _ensure([0], timeout_s=0)
+
+
+def test_failed_checkpoints_carry_their_reasons() -> None:
+    from weir.bench.load import failed_checkpoints
+
+    seen: dict[int, dict[str, object]] = {
+        1: {"id": 1, "status": "COMPLETED"},
+        2: {"id": 2, "status": "FAILED", "failure_message": "Checkpoint expired"},
+        3: {"id": 3, "status": "FAILED"},
+    }
+    assert failed_checkpoints(seen) == [
+        {"id": 2, "reason": "Checkpoint expired"},
+        {"id": 3, "reason": "none given"},
+    ]

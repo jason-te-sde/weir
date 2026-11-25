@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from weir.bench.load import DecisionConsumer, SteadyLoad, job_running, wait_until
+from weir.bench.load import CheckpointWatcher, DecisionConsumer, SteadyLoad, job_running, wait_until
 from weir.harness import crash
 from weir.harness.flink_rest import FlinkRest
 
@@ -70,6 +70,8 @@ def run_recovery(
     with job_running(bootstrap, rest, {}, PARALLELISM) as job_id:
         consumer = DecisionConsumer(bootstrap, "read_committed")
         load = SteadyLoad(bootstrap, rate, accounts, seed)
+        watcher = CheckpointWatcher(rest, job_id)
+        watcher.start()
         consumer.start()
         load.start()
         try:
@@ -104,7 +106,7 @@ def run_recovery(
                 )
                 progress(f"kill {n}/{kills} recovered")
                 time.sleep(settle_s)
-            restored_total = int(rest.checkpoints(job_id)["counts"]["restored"])
+            job = watcher.facts()
         finally:
             load.stop()
             consumer.stop()
@@ -113,6 +115,7 @@ def run_recovery(
         "kills": each,
         "first_committed_s": _stats([k["first_committed_s"] for k in each]),
         "first_fresh_s": _stats([k["first_fresh_s"] for k in each]),
-        "restored_checkpoints": restored_total,
+        "restored_checkpoints": job["restored_checkpoints"],
+        "job": job,
     }
     return config, results

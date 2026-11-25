@@ -77,5 +77,10 @@ class FlinkRest:
             found.append(str(reply[0]["value"]))
         return found
 
+    def job_metric(self, job_id: str, name: str) -> str | None:
+        """A job-level metric such as numRestarts, or None if the job does not report it."""
+        reply = self._request(f"/jobs/{job_id}/metrics?{urllib.parse.urlencode({'get': name})}")
+        return str(reply[0]["value"]) if reply else None
+
     def cancel(self, job_id: str) -> None:
         self._request(f"/jobs/{job_id}?mode=cancel", method="PATCH")

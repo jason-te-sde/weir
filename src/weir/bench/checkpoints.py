@@ -2,13 +2,15 @@
 
 import statistics
 import time
-from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from weir.bench.load import (
+    CheckpointWatcher,
     DecisionConsumer,
     SteadyLoad,
     job_running,
+    merge_history,
     produce_fill,
     wait_until,
 )
@@ -19,12 +21,6 @@ POLL_S = 3.0
 # The fill is produced at this multiple of the steady rate, below the job's capacity (B1 p=2).
 FILL_RATE_FACTOR = 1.5
 Progress = Callable[[str], None]
-
-
-def merge_history(seen: MutableMapping[int, dict[str, Any]], history: Iterable[Any]) -> None:
-    """Keep each checkpoint by id; Flink lists only the latest few, so callers poll and merge."""
-    for entry in history:
-        seen[int(entry["id"])] = dict(entry)
 
 
 def completed_in_window(
@@ -62,6 +58,8 @@ def run_accounts(
     with job_running(bootstrap, rest, {}, PARALLELISM) as job_id:
         consumer = DecisionConsumer(bootstrap, "read_committed", record=False, target=accounts)
         load = SteadyLoad(bootstrap, rate, accounts, seed)
+        watcher = CheckpointWatcher(rest, job_id)
+        watcher.start()
         consumer.start()
         load.start()  # heartbeats only, so that the watermark passes the filling events
         try:
@@ -97,6 +95,7 @@ def run_accounts(
             load.stop_data()
             time.sleep(POLL_S)
             merge_history(seen, rest.checkpoints(job_id)["history"])
+            job = watcher.facts()
         finally:
             load.stop()
             consumer.stop()
@@ -108,6 +107,7 @@ def run_accounts(
         "fill_seconds": fill_seconds,
         "checkpoints": len(done),
         "failed": failed,
+        "job": job,
         "duration_ms": _stats([float(c["end_to_end_duration"]) for c in done]),
         "state_size_bytes": _stats([float(c["state_size"]) for c in done]),
         "checkpointed_size_bytes": _stats([float(c["checkpointed_size"]) for c in done]),
