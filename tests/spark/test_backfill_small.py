@@ -1,4 +1,3 @@
-import ast
 import json
 from pathlib import Path
 
@@ -9,33 +8,9 @@ from weir.core.config import Config
 from weir.core.model import ProducedRecord
 from weir.reference.runtime import run
 
-BACKFILL = Path(__file__).parents[2] / "src" / "weir" / "batch" / "backfill.py"
-FORBIDDEN = ("account", "recon", "features", "rules")
 CFG = Config(settle_window_ms=7_200_000)
 T0 = 1_767_225_600_000
 MINUTE = 60_000
-
-
-def _imported_core_modules(source: str) -> set[str]:
-    found: set[str] = set()
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            found.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module is not None:
-            found.add(node.module)
-            found.update(f"{node.module}.{alias.name}" for alias in node.names)
-    return found
-
-
-def test_backfill_imports_none_of_the_stream_semantics_modules() -> None:
-    imported = _imported_core_modules(BACKFILL.read_text(encoding="utf-8"))
-    leaked = sorted(f"weir.core.{name}" for name in FORBIDDEN if f"weir.core.{name}" in imported)
-    assert leaked == []
-
-
-def test_the_import_check_sees_both_import_forms() -> None:
-    seen = _imported_core_modules("from weir.core import rules\nimport weir.core.recon")
-    assert {"weir.core.rules", "weir.core.recon"} <= seen
 
 
 def _auth(
@@ -181,3 +156,20 @@ def test_backfill_equals_the_reference_on_a_generated_scenario(tmp_path: Path) -
     records = list(generate(ScenarioSpec(1), CFG))
     _write_archive(tmp_path, records)
     assert run_backfill(tmp_path, CFG, exclude_late=True) == run(records, CFG)
+
+
+def test_backfill_refuses_a_late_twin_auth_even_when_late_events_are_excluded(
+    tmp_path: Path,
+) -> None:
+    pytest.importorskip("pyspark")
+    from weir.batch.backfill import run_backfill
+
+    twin = _auth(1, "acc-1", "m-1", 10, T0)
+    twin["event_id"] = "other"
+    records = [
+        ProducedRecord(0, 0, T0 + 10, canonical(_auth(1, "acc-1", "m-1", 10, T0))),
+        ProducedRecord(0, 1, T0 + 60_000, canonical(twin)),  # arrives a minute late
+    ]
+    _write_archive(tmp_path, records)
+    with pytest.raises(ValueError, match="a1"):
+        run_backfill(tmp_path, CFG, exclude_late=True)

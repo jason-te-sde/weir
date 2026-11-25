@@ -6,6 +6,7 @@ explained by a late event: a late event is the only thing the stream ignores and
 """
 
 import json
+from bisect import bisect_left
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 from typing import Any
@@ -14,7 +15,7 @@ from weir.core.config import Config
 from weir.reference.runtime import Outputs
 
 
-def _mismatches(left: Sequence[bytes], right: Sequence[bytes]) -> int:
+def mismatches(left: Sequence[bytes], right: Sequence[bytes]) -> int:
     """Records that are not matched one-for-one: the size of the multiset symmetric difference."""
     a, b = Counter(left), Counter(right)
     return sum(((a - b) + (b - a)).values())
@@ -35,45 +36,32 @@ def _explain_decisions(
     cfg: Config,
 ) -> dict[str, int]:
     stream_by_id = {json.loads(r)["event_id"]: r for r in stream}
-    batch_docs = [json.loads(r) for r in batch]
-    batch_by_id = {d["event_id"]: (d, r) for d, r in zip(batch_docs, batch, strict=True)}
-    late_by_id = {e["event_id"]: e for e in late_events}
+    batch_by_id = {json.loads(r)["event_id"]: r for r in batch}
+    late_ids = {e["event_id"] for e in late_events}
 
-    # Every auth the batch saw, late or not, per account in the full order.
-    ordered: dict[str, list[tuple[int, str]]] = defaultdict(list)
-    for doc in batch_docs:
-        ordered[doc["account_id"]].append((doc["event_time"], doc["event_id"]))
+    # Per account, the late auths in (event_time, event_id) order.
     late_auths: dict[str, list[tuple[int, str]]] = defaultdict(list)
     for event in late_events:
         if event["type"] == "auth":
             late_auths[event["account_id"]].append((event["event_time"], event["event_id"]))
-            if (event["event_time"], event["event_id"]) not in ordered[event["account_id"]]:
-                ordered[event["account_id"]].append((event["event_time"], event["event_id"]))
-    for entries in ordered.values():
+    for entries in late_auths.values():
         entries.sort()
 
-    def predecessor(account: str, key: tuple[int, str]) -> str | None:
-        before = [entry for entry in ordered[account] if entry < key]
-        return before[-1][1] if before else None
-
     def explained_by_late_auth(doc: dict[str, Any]) -> bool:
-        account, time = doc["account_id"], doc["event_time"]
-        if any(t < time and time - t < cfg.long_window_ms for t, _ in late_auths.get(account, [])):
-            return True
-        previous = predecessor(account, (time, doc["event_id"]))
-        return previous in late_by_id and late_by_id[previous]["event_time"] < time
+        entries = late_auths.get(doc["account_id"], [])
+        before = bisect_left(entries, (doc["event_time"], doc["event_id"]))
+        # The nearest preceding late auth has the largest event time of those that precede.
+        return before > 0 and entries[before - 1][0] > doc["event_time"] - cfg.long_window_ms
 
     differing = explained = 0
-    for event_id, (doc, raw) in batch_by_id.items():
+    for event_id, raw in batch_by_id.items():
         if event_id not in stream_by_id:
             differing += 1
-            explained += event_id in late_by_id
+            explained += event_id in late_ids
         elif stream_by_id[event_id] != raw:
             differing += 1
-            explained += explained_by_late_auth(doc)
-    for event_id in stream_by_id:
-        if event_id not in batch_by_id:
-            differing += 1
+            explained += explained_by_late_auth(json.loads(raw))
+    differing += sum(1 for event_id in stream_by_id if event_id not in batch_by_id)
     return _tally(differing, explained)
 
 
@@ -91,12 +79,16 @@ def explain(
 ) -> dict[str, dict[str, int]]:
     """Count the differences between the stream and the batch that included late events.
 
-    A decision differs when its event id is in only one side or its record differs. It is
-    explained when the same account has a late auth that is earlier by event time and either
-    within the long window of it or its immediate predecessor in the full order; a decision
-    only the batch has is explained when it is itself a late event. A recon record differs when
-    it is in only one side (counted per record) and is explained when its auth or one of its
-    settlements is a late event.
+    Counting units differ: a decision is counted once per event id (it differs when its id is
+    in only one side or its record differs), a recon difference once per record (the multiset
+    symmetric difference).
+
+    A differing decision is explained iff the same account has a late auth that precedes it in
+    (event_time, event_id) order and has event_time > decision_time - long_window_ms: the
+    features look back only over that window, so only such an auth can change them. A decision
+    only the batch has is explained iff it is itself a late event; one only the stream has is
+    never explained. A recon record is explained iff its auth or one of its settlements is a
+    late event.
     """
     late_events = [json.loads(record)["event"] for record in late]
     return {
@@ -115,7 +107,7 @@ def report(
     def side(name: str) -> dict[str, int]:
         want: tuple[bytes, ...] = getattr(stream, name)
         got: tuple[bytes, ...] = getattr(batch_excl, name)
-        return {"stream": len(want), "batch": len(got), "mismatches": _mismatches(want, got)}
+        return {"stream": len(want), "batch": len(got), "mismatches": mismatches(want, got)}
 
     return {
         "excluding_late": {"decisions": side("decisions"), "recon": side("recon")},

@@ -35,6 +35,8 @@ def test_batch_agrees_with_stream(bootstrap: str) -> None:
     assert result.report.equal, (result.report, result.stalled)
     report = archive_and_backfill(bootstrap)
     print(json.dumps(report, indent=2, sort_keys=True))
+    # The batch's late records and the stream's weir.late are byte-equal: the same lateness rule.
+    assert report["late_mismatches"] == 0
     assert report["excluding_late"]["decisions"]["mismatches"] == 0
     assert report["excluding_late"]["recon"]["mismatches"] == 0
     assert report["including_late"]["decisions"]["unexplained"] == 0

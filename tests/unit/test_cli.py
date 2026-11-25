@@ -65,5 +65,6 @@ def test_backfill_command_writes_the_report(
     assert calls == [True, False]
     written = json.loads(out.read_text(encoding="utf-8"))
     assert written["late_events"] == 0
+    assert written["late_mismatches"] == 0
     assert written["excluding_late"]["decisions"] == {"stream": 0, "batch": 0, "mismatches": 0}
     assert json.loads(capsys.readouterr().out) == written

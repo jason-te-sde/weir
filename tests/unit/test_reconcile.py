@@ -1,8 +1,9 @@
 from weir.batch.reconcile import explain, report
 from weir.core import records
 from weir.core.config import Config
-from weir.core.features import Features
+from weir.core.features import Features, compute
 from weir.core.model import Auth, Settle
+from weir.core.rules import decide
 from weir.reference.runtime import Outputs
 
 CFG = Config(settle_window_ms=7_200_000)
@@ -53,24 +54,58 @@ def test_decision_with_no_late_auth_nearby_is_unexplained() -> None:
     assert result["decisions"] == {"differing": 1, "explained": 0, "unexplained": 1}
 
 
-def test_late_auth_more_than_24h_back_explains_only_as_the_immediate_predecessor() -> None:
+def test_late_auth_more_than_the_long_window_back_does_not_explain() -> None:
     old_late = auth("e1", "a1", T0)
     on_time = auth("e2", "a2", T0 + 30 * HOUR)
-    stream = outputs((decision(on_time),))
     changed = records.decision_record(on_time, NO_FEATURES, ("velocity",), "review")
+    stream = outputs((decision(on_time),))
     batch = outputs((decision(old_late), changed))
     result = explain(stream, batch, [late(old_late)], CFG)
-    assert result["decisions"] == {"differing": 2, "explained": 2, "unexplained": 0}
+    assert result["decisions"] == {"differing": 2, "explained": 1, "unexplained": 1}
 
 
-def test_late_auth_after_the_decision_does_not_explain_it() -> None:
-    on_time = auth("e2", "a2", T0)
-    later_late = auth("e1", "a1", T0 + HOUR)
+def test_late_auth_exactly_one_long_window_back_does_not_explain() -> None:
+    old_late = auth("e1", "a1", T0)
+    on_time = auth("e2", "a2", T0 + 24 * HOUR)
+    changed = records.decision_record(on_time, NO_FEATURES, ("velocity",), "review")
+    batch = outputs((decision(old_late), changed))
+    result = explain(outputs((decision(on_time),)), batch, [late(old_late)], CFG)
+    assert result["decisions"]["unexplained"] == 1
+
+
+def test_same_time_late_auth_explains_only_with_a_smaller_event_id() -> None:
+    on_time = auth("e5", "a5", T0)
     changed = records.decision_record(on_time, NO_FEATURES, ("velocity",), "review")
     stream = outputs((decision(on_time),))
-    batch = outputs((changed, decision(later_late)))
-    result = explain(stream, batch, [late(later_late)], CFG)
-    assert result["decisions"] == {"differing": 2, "explained": 1, "unexplained": 1}
+    smaller = auth("e1", "a1", T0)
+    larger = auth("e9", "a9", T0)
+    with_smaller = explain(stream, outputs((decision(smaller), changed)), [late(smaller)], CFG)
+    with_larger = explain(stream, outputs((decision(larger), changed)), [late(larger)], CFG)
+    assert with_smaller["decisions"] == {"differing": 2, "explained": 2, "unexplained": 0}
+    assert with_larger["decisions"] == {"differing": 2, "explained": 1, "unexplained": 1}
+
+
+def test_a_real_difference_made_by_a_late_auth_is_explained() -> None:
+    cfg = CFG
+    on_time = [auth(f"e{i}", f"a{i}", T0 + i * HOUR // 10) for i in range(2, 8)]
+    late_auth = auth("e1", "a1", T0 + HOUR // 20)
+
+    def decisions(auths: list[Auth]) -> tuple[bytes, ...]:
+        history: list[tuple[int, str, int, str]] = []
+        out = []
+        for a in sorted(auths, key=lambda x: (x.event_time, x.event_id)):
+            f = compute(history, a, cfg)
+            decision, rules = decide(a.amount_minor, f, cfg)
+            out.append(records.decision_record(a, f, rules, decision))
+            history.append((a.event_time, a.event_id, a.amount_minor, a.merchant_id))
+        return tuple(out)
+
+    stream = outputs(decisions(on_time))
+    batch = outputs(decisions([*on_time, late_auth]))
+    assert not set(stream.decisions) <= set(batch.decisions)  # the late auth changed a record
+    result = explain(stream, batch, [late(late_auth)], cfg)
+    assert result["decisions"]["differing"] > 1
+    assert result["decisions"]["unexplained"] == 0
 
 
 def test_batch_only_decision_is_explained_only_when_it_is_a_late_event() -> None:

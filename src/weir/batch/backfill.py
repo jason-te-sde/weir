@@ -273,6 +273,10 @@ def _refuse_twin_auths(auths: DataFrame) -> None:
 def run_backfill(archive_dir: Path, cfg: Config, exclude_late: bool) -> Outputs:
     """Decisions, reconciliation, late and dead-letter records from `weir.events.parquet`.
 
+    Dedup is global by `event_id` and ignores `dedup_horizon_ms`. Under ruling R5 an event id is
+    unique across accounts, so this agrees with the stream's per-account dedup as long as
+    duplicates arrive within the horizon.
+
     With `exclude_late` the late events are dropped before features and reconciliation, as the
     stream drops them; without it they take part like on-time events. The late and dead-letter
     records are the same either way.
@@ -305,9 +309,9 @@ def run_backfill(archive_dir: Path, cfg: Config, exclude_late: bool) -> Outputs:
         lateness = f"arrival_time - event_time > {cfg.allowed_lateness_ms}"
         late = firsts.where(lateness)
         kept = firsts.where(f"NOT ({lateness})") if exclude_late else firsts
+        _refuse_twin_auths(firsts.where("kind = 'auth'"))
         auths = kept.where("kind = 'auth'").cache()
         settles = kept.where("kind = 'settle'")
-        _refuse_twin_auths(auths)
 
         dlq = [
             records.dlq_record(

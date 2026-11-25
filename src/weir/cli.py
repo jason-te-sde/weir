@@ -89,20 +89,24 @@ def _archive(args: argparse.Namespace) -> int:
 def _backfill(args: argparse.Namespace) -> int:
     from weir.batch.archive import read_values
     from weir.batch.backfill import run_backfill
-    from weir.batch.reconcile import report
+    from weir.batch.reconcile import mismatches, report
     from weir.core.config import Config
     from weir.reference.runtime import Outputs
 
     archive_dir = Path(args.archive)
     cfg = Config.from_env(os.environ)
-    stream = Outputs(*(tuple(sorted(read_values(archive_dir, topic))) for topic in TOPICS[1:]))
-    result = report(
-        stream,
-        run_backfill(archive_dir, cfg, exclude_late=True),
-        run_backfill(archive_dir, cfg, exclude_late=False),
-        stream.late,
-        cfg,
+
+    def values(name: str) -> tuple[bytes, ...]:
+        return tuple(sorted(read_values(archive_dir, f"weir.{name}")))
+
+    stream = Outputs(
+        decisions=values("decisions"), recon=values("recon"), late=values("late"), dlq=values("dlq")
     )
+    batch_excl = run_backfill(archive_dir, cfg, exclude_late=True)
+    batch_all = run_backfill(archive_dir, cfg, exclude_late=False)
+    result = report(stream, batch_excl, batch_all, stream.late, cfg)
+    # Both sides format late records with weir.core.records, so they must be byte-equal.
+    result["late_mismatches"] = mismatches(stream.late, batch_all.late)
     text = json.dumps(result, indent=2, sort_keys=True)
     Path(args.out).write_text(text + "\n", encoding="utf-8")
     print(text)

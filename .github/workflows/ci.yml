@@ -50,6 +50,8 @@ jobs:
       - run: uv run weir topics reset
       - name: Build the tools image for the PySpark backfill
         run: docker compose --profile tools build tools
+      - name: Run the PySpark backfill tests
+        run: docker compose --profile tools run --rm tools python -m pytest tests/spark -q
       - run: uv run pytest tests/integration -q -rP
         env:
           WEIR_INTEGRATION: "1"

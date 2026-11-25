@@ -30,6 +30,7 @@ if [ "$integration" -eq 1 ] || [ "$flaws" -eq 1 ]; then
 fi
 
 if [ "$integration" -eq 1 ]; then
+    docker compose --profile tools run --rm tools python -m pytest tests/spark -q
     WEIR_INTEGRATION=1 uv run pytest tests/integration -q -rP
 fi
 
