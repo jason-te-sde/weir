@@ -18,6 +18,7 @@ weir = "weir.cli:main"
 dev = [
     "pytest",
     "hypothesis",
+    "pytest-cov",
     "ruff",
     "mypy",
     "pyyaml",
