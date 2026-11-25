@@ -9,7 +9,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from weir.bench.load import DecisionConsumer, wait_until
+from weir.bench.load import DecisionConsumer, ensure_taskmanager, wait_until
 from weir.core.config import Config
 from weir.core.model import ProducedRecord
 from weir.gen.scenario import ScenarioSpec, generate
@@ -78,6 +78,7 @@ def run_once(
     stall_s: float,
 ) -> dict[str, float]:
     """One drain: reset the topics, preload, submit, and time RUNNING to all decisions committed."""
+    ensure_taskmanager(rest)
     job_control.cancel_all(rest)
     reset_topics(bootstrap)
     produce(records, bootstrap)

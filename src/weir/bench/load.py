@@ -21,7 +21,7 @@ from weir.core.codec import canonical, wire
 from weir.core.config import Config
 from weir.core.model import Auth, Settle
 from weir.gen.ingest import partition_for
-from weir.harness import job_control
+from weir.harness import crash, job_control
 from weir.harness.flink_rest import FlinkRest
 from weir.harness.topics import reset_topics
 
@@ -333,11 +333,35 @@ def wait_until(
         time.sleep(poll_s)
 
 
+def ensure_taskmanager(
+    rest: FlinkRest,
+    *,
+    timeout_s: float = 120,
+    start: Callable[[], None] = crash.start_taskmanager,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Start the TaskManager container if no TaskManager is registered, and wait for it.
+
+    A TaskManager has been seen to exit on its own while a job was being cancelled (a fatal error
+    in the exception handler of a task being cancelled); a benchmark that starts without one
+    would wait for slots that never come.
+    """
+    if int(rest.overview()["taskmanagers"]) >= 1:
+        return
+    start()
+    deadline = time.monotonic() + timeout_s
+    while int(rest.overview()["taskmanagers"]) < 1:
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"no TaskManager registered {timeout_s:g} s after starting it")
+        sleep(1)
+
+
 @contextmanager
 def job_running(
     bootstrap: str, rest: FlinkRest, env: Mapping[str, str], parallelism: int
 ) -> Iterator[str]:
     """Empty topics and a freshly submitted job that is RUNNING; the job is cancelled on exit."""
+    ensure_taskmanager(rest)
     job_control.cancel_all(rest)
     reset_topics(bootstrap)
     job_id = job_control.submit(env, parallelism)

@@ -5,7 +5,7 @@ import pytest
 
 from weir.bench.checkpoints import completed_in_window, merge_history
 from weir.bench.latency import latencies_ms
-from weir.bench.load import EventMaker
+from weir.bench.load import EventMaker, ensure_taskmanager
 from weir.bench.recovery import recovery_times
 from weir.bench.throughput import rate_from_throughput
 from weir.core.config import Config
@@ -134,3 +134,38 @@ def test_completed_in_window_filters_on_trigger_time_and_status() -> None:
     done, failed = completed_in_window(seen, 2000, 8000)
     assert [c["id"] for c in done] == [2]
     assert failed == 1
+
+
+class _Rest:
+    def __init__(self, registered: list[int]) -> None:
+        self._registered = registered
+
+    def overview(self) -> dict[str, int]:
+        return {
+            "taskmanagers": self._registered.pop(0)
+            if len(self._registered) > 1
+            else self._registered[0]
+        }
+
+
+def test_a_registered_taskmanager_is_left_alone() -> None:
+    started: list[int] = []
+    ensure_taskmanager(_Rest([1]), start=lambda: started.append(1))  # type: ignore[arg-type]
+    assert started == []
+
+
+def test_a_missing_taskmanager_is_started_and_awaited() -> None:
+    started: list[int] = []
+    rest = _Rest([0, 0, 0, 1])
+    ensure_taskmanager(rest, start=lambda: started.append(1), sleep=lambda _s: None)  # type: ignore[arg-type]
+    assert started == [1]
+
+
+def test_a_taskmanager_that_never_registers_is_reported() -> None:
+    with pytest.raises(TimeoutError, match="no TaskManager registered 0 s after starting it"):
+        ensure_taskmanager(
+            _Rest([0]),  # type: ignore[arg-type]
+            timeout_s=0,
+            start=lambda: None,
+            sleep=lambda _s: None,
+        )
