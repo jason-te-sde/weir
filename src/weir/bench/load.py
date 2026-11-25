@@ -337,23 +337,28 @@ def ensure_taskmanager(
     rest: FlinkRest,
     *,
     timeout_s: float = 120,
+    confirm_s: float = 15,
     start: Callable[[], None] = crash.start_taskmanager,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """Start the TaskManager container if no TaskManager is registered, and wait for it.
+    """Return once a TaskManager is registered and has stayed registered for `confirm_s`.
 
     A TaskManager has been seen to exit on its own while a job was being cancelled (a fatal error
-    in the exception handler of a task being cancelled); a benchmark that starts without one
-    would wait for slots that never come.
+    in the exception handler of a task being cancelled), and it stays registered for about ten
+    seconds while it shuts down. A benchmark that started without one would wait for slots that
+    never come, so a missing one is started again and the check repeats until one stays.
     """
-    if int(rest.overview()["taskmanagers"]) >= 1:
-        return
-    start()
     deadline = time.monotonic() + timeout_s
-    while int(rest.overview()["taskmanagers"]) < 1:
-        if time.monotonic() > deadline:
+    while True:
+        if int(rest.overview()["taskmanagers"]) >= 1:
+            sleep(confirm_s)
+            if int(rest.overview()["taskmanagers"]) >= 1:
+                return
+        elif time.monotonic() > deadline:
             raise TimeoutError(f"no TaskManager registered {timeout_s:g} s after starting it")
-        sleep(1)
+        else:
+            start()
+            sleep(1)
 
 
 @contextmanager
