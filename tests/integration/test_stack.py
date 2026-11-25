@@ -45,7 +45,7 @@ def test_taskmanager_python_imports_pyflink_and_weir_core() -> None:
 def test_moto_answers() -> None:
     sns = boto3.client(
         "sns",
-        endpoint_url=os.environ.get("WEIR_MOTO_ENDPOINT", "http://localhost:5000"),
+        endpoint_url=os.environ.get("WEIR_MOTO_ENDPOINT", "http://localhost:5050"),
         region_name="us-east-1",
         aws_access_key_id="test",
         aws_secret_access_key="test",
