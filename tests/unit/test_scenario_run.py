@@ -2,6 +2,7 @@ from typing import Literal
 
 import pytest
 
+from weir.core.codec import canonical
 from weir.harness import scenario_run
 from weir.reference.runtime import Outputs
 
@@ -49,3 +50,20 @@ def test_a_run_still_growing_at_the_deadline_times_out(monkeypatch: pytest.Monke
     fake_reads(monkeypatch, growing)
     with pytest.raises(TimeoutError, match="not complete after 60 s"):
         scenario_run._wait_for_outputs("b", (10_000, 0, 0, 0), 60, lambda: "wm")
+
+
+def test_uncommitted_duplicates_are_repeated_decisions_in_an_uncommitted_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a = canonical({"event_id": "evt-1", "decision": "approve"})
+    b = canonical({"event_id": "evt-2", "decision": "review"})
+    a_again = canonical({"event_id": "evt-1", "decision": "decline"})
+    reads: list[tuple[str, str]] = []
+
+    def read_all(_bootstrap: str, topic: str, isolation: str) -> list[bytes]:
+        reads.append((topic, isolation))
+        return [a, b, a, a_again]
+
+    monkeypatch.setattr(scenario_run, "read_all", read_all)
+    assert scenario_run.uncommitted_duplicates("b") == 2
+    assert reads == [("weir.decisions", "read_uncommitted")]

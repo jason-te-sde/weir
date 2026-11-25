@@ -83,6 +83,17 @@ def _wait_for_outputs(
             )
 
 
+def uncommitted_duplicates(bootstrap: str) -> int:
+    """Decisions that appear more than once in a read_uncommitted read of weir.decisions.
+
+    They are the records of transactions that a restore aborted and the job then wrote again.
+    """
+    ids = [
+        json.loads(r)["event_id"] for r in read_all(bootstrap, "weir.decisions", "read_uncommitted")
+    ]
+    return len(ids) - len(set(ids))
+
+
 def _behind_watermark(late: tuple[bytes, ...]) -> int:
     """Committed `weir.late` records whose reason is behind_watermark (should be zero)."""
     return sum(1 for record in late if json.loads(record)["reason"] == "behind_watermark")
@@ -149,7 +160,6 @@ def _run_submitted(
     stalled = _wait_for_outputs(bootstrap, _counts(expected), timeout_s, stall)
 
     committed = _read(bootstrap, "read_committed")
-    uncommitted = _read(bootstrap, "read_uncommitted")
     behind = _behind_watermark(committed.late)
     restored = int(rest.checkpoints(job_id)["counts"]["restored"])
     return RunResult(
@@ -158,7 +168,7 @@ def _run_submitted(
         actual=committed,
         behind_watermark=behind,
         restored_checkpoints=restored,
-        uncommitted_duplicates=sum(_counts(uncommitted)) - sum(_counts(committed)),
+        uncommitted_duplicates=uncommitted_duplicates(bootstrap),
         seconds=time.monotonic() - started,
         killed_at=tuple(killed_at),
         stalled=stalled,
