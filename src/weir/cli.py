@@ -10,6 +10,7 @@ from weir.harness.topics import TOPICS, reset_topics
 
 DEFAULT_BOOTSTRAP = "localhost:19092"
 DEFAULT_FLINK_REST = "http://localhost:8081"
+DEFAULT_MOTO_ENDPOINT = "http://localhost:5050"
 
 
 def _topics_reset(args: argparse.Namespace) -> int:
@@ -113,6 +114,54 @@ def _backfill(args: argparse.Namespace) -> int:
     return 0
 
 
+def _alerts_setup(args: argparse.Namespace) -> int:
+    from weir.alerts.setup import ensure
+
+    topic_arn, queue_url = ensure(args.endpoint)
+    print(f"topic {topic_arn}")
+    print(f"queue {queue_url}")
+    return 0
+
+
+def _bridge(args: argparse.Namespace) -> int:
+    from weir.alerts.bridge import run_bridge
+
+    raw = os.environ.get("WEIR_BRIDGE_CRASH_AFTER")
+    crash_after = int(raw) if raw else None
+    published = run_bridge(args.bootstrap, args.endpoint, args.idle_exit, crash_after)
+    print(f"published {published} alerts")
+    return 0
+
+
+def _alerts_drain(args: argparse.Namespace) -> int:
+    from weir.alerts.consumer import drain
+
+    received, stored = drain(args.endpoint, Path(args.db), args.idle_exit)
+    print(f"received {received} messages, stored {stored} new alerts in {args.db}")
+    return 0
+
+
+def _alerts_list(args: argparse.Namespace) -> int:
+    import sqlite3
+
+    db_path = Path(args.db)
+    if not db_path.exists():
+        print(f"no alert database at {db_path}", file=sys.stderr)
+        return 1
+    db = sqlite3.connect(db_path)
+    try:
+        rows = db.execute("SELECT alert_id, body FROM alerts ORDER BY alert_id").fetchall()
+    except sqlite3.OperationalError as error:
+        print(f"cannot read alerts from {db_path}: {error}", file=sys.stderr)
+        return 1
+    finally:
+        db.close()
+    for alert_id, body in rows:
+        print(f"{alert_id} {body}")
+    print(f"{len(rows)} alerts")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="weir")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -158,6 +207,31 @@ def build_parser() -> argparse.ArgumentParser:
     backfill.add_argument("--archive", required=True, metavar="DIR")
     backfill.add_argument("--out", required=True, metavar="FILE")
     backfill.set_defaults(handler=_backfill)
+
+    def add_endpoint(command: argparse.ArgumentParser) -> None:
+        command.add_argument(
+            "--endpoint", default=os.environ.get("WEIR_MOTO_ENDPOINT", DEFAULT_MOTO_ENDPOINT)
+        )
+
+    bridge = commands.add_parser("bridge", help="publish alerts from the output topics to SNS")
+    bridge.add_argument("--bootstrap", default=os.environ.get("WEIR_BOOTSTRAP", DEFAULT_BOOTSTRAP))
+    bridge.add_argument("--idle-exit", type=float, default=10.0, metavar="SECONDS")
+    add_endpoint(bridge)
+    bridge.set_defaults(handler=_bridge)
+
+    alerts = commands.add_parser("alerts", help="set up, drain and list the alert path")
+    alerts_commands = alerts.add_subparsers(dest="alerts_command", required=True)
+    alerts_setup = alerts_commands.add_parser("setup", help="create the SNS topic and SQS queue")
+    add_endpoint(alerts_setup)
+    alerts_setup.set_defaults(handler=_alerts_setup)
+    drain = alerts_commands.add_parser("drain", help="store queued alerts in SQLite")
+    drain.add_argument("--db", required=True, metavar="FILE")
+    drain.add_argument("--idle-exit", type=float, default=10.0, metavar="SECONDS")
+    add_endpoint(drain)
+    drain.set_defaults(handler=_alerts_drain)
+    listing = alerts_commands.add_parser("list", help="print the stored alerts")
+    listing.add_argument("--db", required=True, metavar="FILE")
+    listing.set_defaults(handler=_alerts_list)
     return parser
 
 

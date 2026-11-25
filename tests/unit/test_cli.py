@@ -68,3 +68,26 @@ def test_backfill_command_writes_the_report(
     assert written["late_mismatches"] == 0
     assert written["excluding_late"]["decisions"] == {"stream": 0, "batch": 0, "mismatches": 0}
     assert json.loads(capsys.readouterr().out) == written
+
+
+def test_alerts_list_prints_the_stored_alerts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import sqlite3
+
+    db_path = tmp_path / "alerts.db"
+    db = sqlite3.connect(db_path)
+    db.execute("CREATE TABLE alerts (alert_id TEXT PRIMARY KEY, body TEXT)")
+    db.execute("INSERT INTO alerts VALUES ('b', '{\"n\":2}'), ('a', '{\"n\":1}')")
+    db.commit()
+    db.close()
+    assert cli.main(["alerts", "list", "--db", str(db_path)]) == 0
+    assert capsys.readouterr().out.splitlines() == ['a {"n":1}', 'b {"n":2}', "2 alerts"]
+
+
+def test_alerts_list_names_a_missing_database(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = tmp_path / "none.db"
+    assert cli.main(["alerts", "list", "--db", str(missing)]) == 1
+    assert str(missing) in capsys.readouterr().err
