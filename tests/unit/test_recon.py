@@ -94,8 +94,21 @@ def test_behind_watermark_is_reported() -> None:
 def test_on_event_buffers_and_sets_timer() -> None:
     a = auth("a", T0, auth_id="x")
     step = recon.on_event(None, a, NO_WATERMARK, CFG)
-    assert step.emits == () and step.timers == (T0,)
+    assert step.emits == () and step.timers == (T0, T0 + W)
     assert step.state is not None and step.state.pending == (a,)
+
+
+def test_on_event_registers_the_settlement_expiry_up_front() -> None:
+    # The expiry timer used to be registered when the timer processed the event; by then the
+    # watermark may already be past it, and PyFlink fires such a timer late (docs/design/0010).
+    s = settle("s", "x", T0)
+    assert recon.on_event(None, s, NO_WATERMARK, CFG).timers == (T0, T0 + W)
+
+
+def test_on_timer_registers_no_timer() -> None:
+    step = recon.on_event(None, settle("s", "x", T0), NO_WATERMARK, CFG)
+    fired = recon.on_timer(step.state, T0, T0 + 10 * W, CFG)
+    assert fired.timers == () and fired.state is not None and fired.state.orphans
 
 
 def test_timer_on_missing_state_is_a_no_op() -> None:
@@ -107,6 +120,6 @@ def test_state_clears_once_everything_expired() -> None:
     step = recon.on_event(None, a, NO_WATERMARK, CFG)
     step = recon.on_timer(step.state, T0, T0, CFG)
     assert step.state is not None and step.state.auth == a and step.state.deadline == T0 + W
-    assert step.timers == (T0 + W,)
+    assert step.timers == ()
     step = recon.on_timer(step.state, T0 + W, T0 + W, CFG)
     assert step.state is None and len(step.emits) == 1

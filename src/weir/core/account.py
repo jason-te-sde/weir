@@ -102,11 +102,12 @@ def on_event(state: AccountState | None, event: Event, watermark: int, cfg: Conf
         return AccountStep(
             _state_or_none(seen, current.pending, kept), tuple(emits), tuple(forwards), (cleanup,)
         )
+    # Every timer the event will need is registered here, never in on_timer (docs/design/0010).
     return AccountStep(
         AccountState(seen, (*current.pending, event), current.history),
         (),
         (),
-        (event.event_time,),
+        (event.event_time, event.event_time + _cleanup_delay(cfg)),
     )
 
 
@@ -127,5 +128,4 @@ def on_timer(
         _process(event, history, emits, forwards, cfg)
     floor = timestamp - cfg.long_window_ms
     kept = tuple(h for h in history if h[0] > floor)
-    timers = (timestamp + _cleanup_delay(cfg),) if due else ()
-    return AccountStep(_state_or_none(seen, pending, kept), tuple(emits), tuple(forwards), timers)
+    return AccountStep(_state_or_none(seen, pending, kept), tuple(emits), tuple(forwards), ())

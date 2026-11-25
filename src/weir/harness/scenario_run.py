@@ -16,7 +16,9 @@ from weir.reference.runtime import Outputs, run
 
 SETTLE_WINDOW_MS = 7_200_000
 STABLE_FOR_S = 10
-STALL_AFTER_S = 60
+# Committed counts grow only when a checkpoint completes, and under backpressure an aligned
+# checkpoint has taken 79 s (docs/design/0010), so a stall is declared well after that.
+STALL_AFTER_S = 180
 POLL_S = 2
 
 

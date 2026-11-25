@@ -58,7 +58,6 @@ class _Machine:
                 return
             self.auth = event
             self.deadline = ts + self.cfg.settle_window_ms
-            self.timers.append(self.deadline)
             claimed = self.order(self.orphans)
             self.orphans = []
             self.settled = bool(claimed)
@@ -74,7 +73,6 @@ class _Machine:
             self.emit("extra_settlement", self.auth, event, ts)
         else:
             self.orphans.append(event)
-            self.timers.append(ts + self.cfg.settle_window_ms)
 
     def expire(self, ts: int) -> None:
         if self.auth is not None and self.deadline is not None and self.deadline <= ts:
@@ -101,11 +99,16 @@ def on_event(state: ReconState | None, event: Event, watermark: int, cfg: Config
     machine = _Machine(state if state is not None else _EMPTY, cfg)
     if event.event_time <= watermark:
         machine.emits.append(Emit("late", records.late_record(event, "behind_watermark")))
-    elif cfg.flaw is Flaw.ARRIVAL_ORDER:
+        return machine.finish()
+    if cfg.flaw is Flaw.ARRIVAL_ORDER:
         machine.process(event)
     else:
         machine.pending.append(event)
         machine.timers.append(event.event_time)
+    # The expiry timer (an auth's deadline, or a settlement's orphan expiry) is registered here,
+    # never in on_timer: by the time a timer processes the event the watermark may already be
+    # past the expiry (docs/design/0010). Expiring checks the state, so a spare timer is a no-op.
+    machine.timers.append(event.event_time + cfg.settle_window_ms)
     return machine.finish()
 
 

@@ -75,6 +75,13 @@ class _StatefulFunction(KeyedProcessFunction):
         self._processed = group.counter("processed")
         self._state: ValueState = runtime_context.get_state(_state_descriptor())
 
+    @staticmethod
+    def _refuse_timers(timestamp: int, timers: tuple[int, ...]) -> None:
+        """PyFlink fires a timer that on_timer registers at or behind the watermark only at the
+        next watermark, so every timer must come from on_event (docs/design/0010)."""
+        if timers:
+            raise RuntimeError(f"on_timer({timestamp}) registered timers {timers}")
+
     def _emit(self, emits: tuple[Emit, ...]) -> Iterator[Any]:
         for emit in emits:
             if emit.topic == "late" and json.loads(emit.payload)["reason"] == "behind_watermark":
@@ -112,6 +119,7 @@ class AccountFunction(_StatefulFunction):
     def on_timer(self, timestamp: int, ctx: KeyedProcessFunction.OnTimerContext) -> Iterator[Any]:
         watermark = ctx.timer_service().current_watermark()
         step = account.on_timer(self._current(), timestamp, watermark, self._cfg)
+        self._refuse_timers(timestamp, step.timers)
         yield from self._apply(step, ctx)
 
 
@@ -140,4 +148,5 @@ class ReconFunction(_StatefulFunction):
     def on_timer(self, timestamp: int, ctx: KeyedProcessFunction.OnTimerContext) -> Iterator[Any]:
         watermark = ctx.timer_service().current_watermark()
         step = recon.on_timer(self._current(), timestamp, watermark, self._cfg)
+        self._refuse_timers(timestamp, step.timers)
         yield from self._apply(step, ctx)

@@ -24,9 +24,9 @@ from weir.flink.functions import (
     auth_key,
 )
 from weir.flink.guards import check_source_parallelism, check_transaction_timeout
+from weir.flink.settings import FLINK_SETTINGS
 
 EVENTS_TOPIC = "weir.events"
-PYTHON = "/opt/venv/bin/python"
 DEFAULT_BOOTSTRAP = "kafka:9092"
 DEFAULT_TXN_TIMEOUT_MS = 300_000
 
@@ -84,15 +84,8 @@ def main() -> None:
     timeout_ms = int(os.environ.get("WEIR_TXN_TIMEOUT_MS", str(DEFAULT_TXN_TIMEOUT_MS)))
 
     conf = Configuration()
-    conf.set_string("python.client.executable", PYTHON)
-    conf.set_string("python.executable", PYTHON)
-    conf.set_string("state.backend.type", "rocksdb")
-    conf.set_string("execution.checkpointing.incremental", "true")
-    conf.set_string("execution.checkpointing.dir", "file:///checkpoints")
-    conf.set_string("execution.checkpointing.interval", "2000 ms")
-    conf.set_string("restart-strategy.type", "fixed-delay")
-    conf.set_string("restart-strategy.fixed-delay.attempts", "1000")
-    conf.set_string("restart-strategy.fixed-delay.delay", "2 s")
+    for key, value in FLINK_SETTINGS.items():
+        conf.set_string(key, value)
     env = StreamExecutionEnvironment.get_execution_environment()
     env.configure(conf)
 

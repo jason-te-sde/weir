@@ -40,6 +40,7 @@ def run_accounts(events: Iterable[Event], cfg: Config, watermark: int = NO_WATER
         ts, key = min(timers)
         timers.discard((ts, key))
         step = account.on_timer(states.get(key), ts, max(watermark, ts), cfg)
+        assert step.timers == (), "on_timer registered a timer (docs/design/0010)"
         states[key] = step.state
         run.emits.extend(step.emits)
         run.forwards.extend(step.forwards)
@@ -62,6 +63,7 @@ def run_recon(events: Iterable[Event], cfg: Config, watermark: int = NO_WATERMAR
         ts, key = min(timers)
         timers.discard((ts, key))
         step = recon.on_timer(states.get(key), ts, max(watermark, ts), cfg)
+        assert step.timers == (), "on_timer registered a timer (docs/design/0010)"
         states[key] = step.state
         run.emits.extend(step.emits)
         timers.update((t, key) for t in step.timers)

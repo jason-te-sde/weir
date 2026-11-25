@@ -49,7 +49,7 @@ def test_late_and_duplicate_routing() -> None:
     assert json.loads(step.emits[0].payload)["reason"] == "late"
     assert step.timers == (T0 + CFG.dedup_horizon_ms + 1,)
     step = account.on_event(None, ok, NO_WATERMARK, CFG)
-    assert step.emits == () and step.timers == (T0,)
+    assert step.emits == () and step.timers == (T0, T0 + CFG.dedup_horizon_ms + 1)
     assert step.state is not None and step.state.pending == (ok,)
     again = account.on_event(step.state, ok, NO_WATERMARK, CFG)
     assert [e.topic for e in again.emits] == ["dlq"]
@@ -111,12 +111,23 @@ def test_seen_is_evicted_by_watermark() -> None:
     assert gone.state is not None and ("a", T0) not in gone.state.seen
 
 
+def test_on_event_registers_every_timer_the_event_needs() -> None:
+    # Timers registered inside on_timer can be at or behind the watermark, and PyFlink fires
+    # those only at the next watermark (docs/design/0010), so on_event registers them all.
+    step = account.on_event(None, auth("a", T0), NO_WATERMARK, CFG)
+    assert step.timers == (T0, T0 + max(CFG.long_window_ms, CFG.dedup_horizon_ms) + 1)
+
+
+def test_on_timer_registers_no_timer() -> None:
+    step = account.on_event(None, auth("a", T0), NO_WATERMARK, CFG)
+    fired = account.on_timer(step.state, T0, T0 + 10 * CFG.long_window_ms, CFG)
+    assert len(fired.emits) == 1 and fired.timers == ()
+
+
 def test_timer_with_nothing_due_only_evicts() -> None:
     step = account.on_event(None, auth("a", T0), NO_WATERMARK, CFG)
     step = account.on_timer(step.state, T0, T0, CFG)
     assert len(step.emits) == 1
-    cleanup = T0 + CFG.dedup_horizon_ms + 1
-    assert step.timers == (cleanup,)
     idle = account.on_timer(step.state, T0 + 5, T0 + 5, CFG)
     assert idle.emits == () and idle.forwards == () and idle.timers == ()
     assert idle.state == step.state
@@ -129,9 +140,9 @@ def test_timer_on_missing_state_is_a_no_op() -> None:
 
 def test_state_clears_after_cleanup_timer() -> None:
     step = account.on_event(None, auth("a", T0), NO_WATERMARK, CFG)
+    (_, cleanup) = step.timers
     step = account.on_timer(step.state, T0, T0, CFG)
     assert step.state is not None and step.state.history and step.state.seen
-    (cleanup,) = step.timers
     step = account.on_timer(step.state, cleanup, cleanup, CFG)
     assert step.state is None and step.timers == ()
 
