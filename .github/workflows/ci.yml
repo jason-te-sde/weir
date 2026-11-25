@@ -82,8 +82,9 @@ jobs:
           file: docker/flink/Dockerfile
           tags: weir-flink:local
           load: true
+          # Only the integration job exports the cache: six legs writing it at once can
+          # conflict on a cold cache.
           cache-from: type=gha
-          cache-to: type=gha,mode=max
       - run: uv sync --locked
       - run: docker compose up -d --build --wait
       - run: uv run weir topics reset
