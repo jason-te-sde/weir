@@ -63,6 +63,8 @@ def _run(args: argparse.Namespace) -> int:
         f"restored_checkpoints={result.restored_checkpoints} "
         f"uncommitted_duplicates={result.uncommitted_duplicates} seconds={result.seconds:.0f}"
     )
+    if result.stalled:
+        print(f"stalled: {result.stalled}", file=sys.stderr)
     for topic, records in result.report.missing.items():
         for record in records:
             print(f"missing from {topic}: {record!r}", file=sys.stderr)
