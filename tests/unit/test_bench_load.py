@@ -189,3 +189,48 @@ def test_failed_checkpoints_carry_their_reasons() -> None:
         {"id": 2, "reason": "Checkpoint expired"},
         {"id": 3, "reason": "none given"},
     ]
+
+
+class _Cluster:
+    """A Flink REST stand-in whose TaskManager ids and counts follow a script."""
+
+    def __init__(self, ids: list[set[str]]) -> None:
+        self._ids = ids
+
+    def _now(self) -> set[str]:
+        return self._ids.pop(0) if len(self._ids) > 1 else self._ids[0]
+
+    def taskmanager_ids(self) -> set[str]:
+        return self._now()
+
+    def overview(self) -> dict[str, int]:
+        return {"taskmanagers": len(self._ids[0])}
+
+
+def test_a_fresh_taskmanager_is_killed_then_awaited() -> None:
+    from weir.bench.load import fresh_taskmanager
+
+    events: list[str] = []
+    cluster = _Cluster([{"old"}, {"old"}, {"old", "new"}])
+    fresh_taskmanager(
+        cluster,  # type: ignore[arg-type]
+        kill=lambda: events.append("kill"),
+        start=lambda: events.append("start"),
+        sleep=lambda _s: None,
+    )
+    assert events[0] == "kill" and "start" in events
+
+
+def test_a_taskmanager_that_already_exited_is_not_an_error_to_replace() -> None:
+    from weir.bench.load import fresh_taskmanager
+
+    def refuse() -> None:
+        raise RuntimeError("docker kill failed")
+
+    cluster = _Cluster([{"old"}, {"old", "new"}])
+    fresh_taskmanager(
+        cluster,  # type: ignore[arg-type]
+        kill=refuse,
+        start=lambda: None,
+        sleep=lambda _s: None,
+    )

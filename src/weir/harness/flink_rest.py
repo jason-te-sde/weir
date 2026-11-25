@@ -19,6 +19,10 @@ class FlinkRest:
     def overview(self) -> dict[str, Any]:
         return cast(dict[str, Any], self._request("/overview"))
 
+    def taskmanager_ids(self) -> set[str]:
+        reply = self._request("/taskmanagers")["taskmanagers"]
+        return {str(tm["id"]) for tm in reply}
+
     def jobs(self) -> list[dict[str, Any]]:
         return cast(list[dict[str, Any]], self._request("/jobs/overview")["jobs"])
 

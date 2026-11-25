@@ -5,6 +5,7 @@ little before that, so no event is ever late. Every partition also gets a heartb
 cadence, so every source subtask's watermark advances even when a partition has no data.
 """
 
+import contextlib
 import heapq
 import json
 import random
@@ -369,13 +370,42 @@ def ensure_taskmanager(
             sleep(1)
 
 
+def fresh_taskmanager(
+    rest: FlinkRest,
+    *,
+    timeout_s: float = 120,
+    kill: Callable[[], None] = crash.kill_taskmanager,
+    start: Callable[[], None] = crash.start_taskmanager,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Replace the TaskManager by a new process, and wait until the new one is registered.
+
+    A TaskManager that has run several jobs one after another ran out of direct buffer memory
+    in a Kafka source at parallelism 4 (an OutOfMemoryError); every benchmark run therefore starts
+    on a new TaskManager process, so that no run depends on what the earlier ones left behind.
+    """
+    known = rest.taskmanager_ids()
+    if known:
+        with contextlib.suppress(RuntimeError):  # it may have exited on its own; started below
+            kill()
+    deadline = time.monotonic() + timeout_s
+    while True:
+        if rest.taskmanager_ids() - known:
+            break
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"no new TaskManager registered {timeout_s:g} s after the kill")
+        start()
+        sleep(2)
+    ensure_taskmanager(rest, start=start, sleep=sleep)
+
+
 @contextmanager
 def job_running(
     bootstrap: str, rest: FlinkRest, env: Mapping[str, str], parallelism: int
 ) -> Iterator[str]:
     """Empty topics and a freshly submitted job that is RUNNING; the job is cancelled on exit."""
-    ensure_taskmanager(rest)
     job_control.cancel_all(rest)
+    fresh_taskmanager(rest)
     reset_topics(bootstrap)
     job_id = job_control.submit(env, parallelism)
     try:
