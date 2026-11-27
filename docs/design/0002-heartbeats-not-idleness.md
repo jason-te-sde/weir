@@ -16,7 +16,7 @@ records, mark the subtask idle and ignore it. That timeout is measured in proces
   timestamp.
 - Validation drops heartbeats. They produce no output on any topic.
 - The job does not use `with_idleness`. It refuses to start if the source parallelism is above the
-  partition count of `weir.events` (docs/design/0010 and the guards), which is how fact 2 is
+  partition count of `weir.events` (`weir.flink.guards`, `check_source_parallelism`), which is how fact 2 is
   prevented.
 
 ## Consequences

@@ -42,7 +42,7 @@ applied through the task mailbox, and the checkpoint barrier flushes the open bu
 snapshot before that mail runs. A checkpoint could therefore hold an event in the account's
 `pending` state without the timer that would process it. Four of five single-kill runs lost events
 with the default bundles; none of ten did with one element per bundle. The fix, and its cost (about
-three times lower throughput), are in [ADR 0010](design/0010-python-timers-and-checkpoints.md). A
+about three times lower throughput, inferred from one pair of whole-run times), are in [ADR 0010](design/0010-python-timers-and-checkpoints.md). A
 second effect of one-element bundles: a timer registered from `on_timer` at or behind the watermark
 fires only at the next watermark, so every timer is now registered when the event arrives, and the
 Flink adapters refuse an `on_timer` that returns one. Re-run the crash test on any Flink or PyFlink

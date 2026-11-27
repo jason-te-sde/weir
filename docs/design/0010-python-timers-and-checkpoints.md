@@ -55,8 +55,9 @@ any mail runs. The timers registered by that last bundle are in no snapshot.
 
 ## Cost
 
-- Throughput: every element is a round trip to the Python worker. A seed-3 run with one kill took
-  468 s instead of 155 s; under backpressure an aligned checkpoint took up to 79 s, so the test
+- Throughput: every element is a round trip to the Python worker. The cost of about three times
+  is an inference from one pair of whole-run times, not a per-operator measurement: a seed-3 run
+  with one kill took 468 s instead of 155 s; under backpressure an aligned checkpoint took up to 79 s, so the test
   harness waits 180 s without new committed output before it calls the watermark stalled.
 - More timers: one cleanup timer per pending account event (the same timestamps as before, set
   earlier) and one expiry timer per recon event (a no-op when the event was matched).

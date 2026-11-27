@@ -22,7 +22,11 @@ reference, and in agreement with an independent PySpark recomputation.
 
 ## Quickstart
 
-Docker is the only requirement. From a clone of this repository:
+Docker is the only requirement, and the stack needs several GB of memory: the TaskManager has a
+3072 MB process size and the Kafka broker a 768 MB heap, and during the demo on the benchmark
+machine (a 7.75 GiB Docker VM) `docker stats` showed about 5 GiB in use across the four
+containers. The second command runs in a container that mounts the host's Docker socket, to submit
+the job; see [SECURITY.md](SECURITY.md). From a clone of this repository:
 
 ```bash
 docker compose up -d --build --wait
@@ -57,7 +61,7 @@ Each guarantee has a test that would fail without it, and a CI job that runs tha
 
 | Guarantee | Test | CI job |
 | --- | --- | --- |
-| **Exactly-once output.** The TaskManager is killed several times mid-run; what a `read_committed` consumer sees equals the reference exactly, with no event missing and none twice. The same run reads the uncommitted records too, to show the rolled-back duplicates the transactions hid. | [`test_crash.py`](tests/integration/test_crash.py) | [`integration`](.github/workflows/ci.yml); [`weekly`](.github/workflows/weekly.yml) kills ten times |
+| **Exactly-once output.** The TaskManager is killed several times mid-run; what a `read_committed` consumer sees equals the reference exactly, with no event missing and none twice. The same run reads the uncommitted records too, to show the rolled-back duplicates the transactions hid. | [`test_crash.py`](tests/integration/test_crash.py) | [`integration`](.github/workflows/ci.yml) |
 | **Deterministic event-time results.** Out-of-order, duplicate, late and malformed input produces the same bytes on every run, equal to a pure-Python reference. An event judged on time is never behind the watermark ([proof](docs/semantics.md#why-an-on-time-event-is-never-behind-the-watermark)), and the tests count that it never is. | [`test_flink_vs_reference.py`](tests/integration/test_flink_vs_reference.py), [`test_reference.py`](tests/unit/test_reference.py) | [`integration`](.github/workflows/ci.yml), [`unit`](.github/workflows/ci.yml) |
 | **Stream and batch agree.** A PySpark job, written independently of the stream code, recomputes the features and the reconciliation from an archive: no differences without late events, and every difference with them is explained by a late event. | [`test_stream_vs_batch.py`](tests/integration/test_stream_vs_batch.py), [`test_backfill_small.py`](tests/spark/test_backfill_small.py) | [`integration`](.github/workflows/ci.yml) |
 | **The suite can turn red.** Six injected flaws (an at-least-once sink, arrival-order processing, no tie-break, forwarding late events, a window off by one, deduplication after the lateness check) are each caught. | [`test_flaws.py`](tests/integration/test_flaws.py) | [`flaws`](.github/workflows/ci.yml), one cell per flaw |

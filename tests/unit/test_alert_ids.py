@@ -43,7 +43,7 @@ def test_every_other_reconciliation_outcome_raises_an_alert(outcome: str) -> Non
 
 
 def test_the_alert_id_is_stable_and_differs_between_topics() -> None:
-    record = canonical({"auth_id": "a1", "decision": "review", "outcome": "mismatch"})
+    record = canonical({"auth_id": "a1", "decision": "review", "outcome": "amount_mismatch"})
     first = alert_for("weir.decisions", record)
     assert alert_for("weir.decisions", record) == first
     other = alert_for("weir.recon", record)
@@ -59,7 +59,7 @@ def test_a_topic_without_alerts_is_refused_with_its_name() -> None:
 def test_expected_alerts_collects_the_ids_of_both_topics() -> None:
     outputs = Outputs(
         decisions=(_decision("approve"), _decision("review"), _decision("decline")),
-        recon=(_recon("matched"), _recon("mismatch")),
+        recon=(_recon("matched"), _recon("amount_mismatch")),
         late=(b"{}",),
         dlq=(b"{}",),
     )

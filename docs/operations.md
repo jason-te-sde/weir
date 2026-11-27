@@ -44,10 +44,13 @@ Committed output trails the input by up to one checkpoint interval even when not
 curl -s localhost:8081/jobs/<jid>/checkpoints
 ```
 
-Look at `counts` (`failed`, `restored`, `in_progress`) and at `latest.failed`. Because
-`tolerable-failed-checkpoints` is 0, a failed checkpoint fails the job and it restarts from the
-last good one; `curl -s localhost:8081/jobs/<jid>/exceptions` shows the reason. A checkpoint that
-takes longer than 120 s is failed on purpose
+Look at `counts` (`failed`, `restored`, `in_progress`) and at `latest.failed`.
+`tolerable-failed-checkpoints` is 0, so a failed checkpoint of a kind that Flink counts against the
+tolerance fails the job, which restarts from the last good checkpoint;
+`curl -s localhost:8081/jobs/<jid>/exceptions` shows the reason. Some failure reasons are not
+counted: the benchmark runs had 1 to 4 failed checkpoints per job without a restart
+([docs/benchmarks.md](benchmarks.md)), so a nonzero `failed` count does not by itself mean a
+failover. A checkpoint that takes longer than 120 s is failed on purpose
 ([ADR 0011](design/0011-checkpoint-timeout-below-transaction-timeout.md)).
 
 **Do.** Slow checkpoints under backlog come from backpressure: an aligned checkpoint took up to 79 s

@@ -11,7 +11,7 @@ scripts/preflight.sh
 
 `preflight.sh` runs ruff, `ruff format --check`, mypy (strict), the version-pin check and the unit
 tests. It needs no Docker. `scripts/preflight.sh --all` also runs everything the CI jobs run:
-`--integration` (about 30 minutes), `--flaws`, `--clean-clone`. Stop the stack afterwards with
+`--integration` (about 40 minutes), `--flaws`, `--clean-clone`. Stop the stack afterwards with
 `docker compose down -v`; the machine in mind has 16 GB of memory and the stack needs several.
 
 ## How the code is organised

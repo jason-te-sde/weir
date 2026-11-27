@@ -47,8 +47,8 @@ The import direction is enforced: `weir.core` may import only the standard libra
 | `weir.reference` | an in-memory runtime that runs the same core: per-key ordering and timers, giving the expected output | core |
 | `weir.gen` | the seeded scenario generator and ingest stamping | core |
 | `weir.harness` | Kafka reads and writes, the Flink REST client, job control, kill injection, output comparison | core, gen, reference, confluent-kafka |
-| `weir.batch` | the archive and the PySpark backfill and comparison | core (decoding and record formats only), PySpark, Arrow |
-| `weir.alerts` | the Kafka-to-SNS bridge and the idempotent SQS consumer | core, boto3, confluent-kafka |
+| `weir.batch` | the archive and the PySpark backfill and comparison | core (decoding and record formats only), reference (the `Outputs` type), PySpark, Arrow |
+| `weir.alerts` | the Kafka-to-SNS bridge and the idempotent SQS consumer | reference (the `Outputs` type), boto3, confluent-kafka |
 | `weir.bench` | the benchmark drivers | harness |
 | `weir.demo`, `weir.cli` | the `weir` command | all of the above |
 
@@ -98,9 +98,9 @@ repository is mounted into it. Versions are pinned in one file, `docker/versions
 | `weir status` | the Flink cluster and its jobs |
 | `weir job submit` / `weir job cancel` | submit the job (printing its id) / cancel every active job |
 | `weir demo` | the quickstart: replay a 100-account, 30-minute scenario and summarise the outputs |
-| `weir run --seed N [--kills K]` | replay a seeded scenario, optionally killing the TaskManager `K` times, and compare with the reference |
+| `weir run --seed N [--kills K] [--timeout S] [--env NAME=VALUE]` | replay a seeded scenario, optionally killing the TaskManager `K` times, and compare with the reference. `--timeout` is the budget of each wait (default 1200 s plus 120 s per kill). `--env` is passed to the job; `WEIR_ALLOWED_LATENESS_MS` also reaches the reference, and `WEIR_FLAW` never does, since the flaw is what is being detected |
 | `weir archive --out DIR` | write every topic to Parquet |
-| `weir backfill --archive DIR --out FILE` | recompute in PySpark and compare with the stream |
+| `weir backfill --archive DIR --out FILE` | recompute in PySpark and compare with the stream. PySpark is only in the tools image (`docker compose --profile tools run --rm tools weir backfill ...`). It reads the settle window from `WEIR_SETTLE_WINDOW_MS`, default 72 hours; the harness scenarios run with 2 hours, so backfill an archive of one with `-e WEIR_SETTLE_WINDOW_MS=7200000`, or the reconciliation reports differences that are not defects |
 | `weir bridge` | publish alerts from the output topics to SNS |
 | `weir alerts setup` / `drain` / `list` | create the topic and queue; store queued alerts in SQLite; print them |
 | `weir bench throughput\|latency\|checkpoints\|recovery` | the benchmarks ([docs/benchmarks.md](benchmarks.md)) |

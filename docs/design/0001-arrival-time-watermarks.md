@@ -34,8 +34,10 @@ the Kafka record timestamp.
 - Results are deterministic, including across kills: the same bytes in, the same bytes out.
 - The end-to-end latency floor is `L`: an event is processed when the arrival clock has moved `L`
   past its event time. docs/benchmarks.md measures it.
-- The design trusts the ingest clock and its per-partition monotonicity. The scenario generator
-  checks monotonicity and raises on a violation; a real ingest layer must keep the promise.
+- The design trusts the ingest clock and its per-partition monotonicity. The test harness
+  checks monotonicity where it writes records to Kafka (`kafka_io.produce`) and refuses a
+  violation, naming the partition, the offset and both times; the job does not check it, and a real
+  ingest layer must keep the promise.
 - A clock that is wrong in the past makes an event late, which is visible in `weir.late`. A clock
   that is wrong in the future is rejected at validation (`implausible_event_time`, more than 5
   minutes ahead of arrival).

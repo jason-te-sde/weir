@@ -19,8 +19,11 @@ it was not tested separately.
 
 - `execution.checkpointing.timeout: 120000 ms` and
   `execution.checkpointing.tolerable-failed-checkpoints: 0` (`weir.flink.settings`). A checkpoint
-  that does not finish in two minutes fails, and a failed checkpoint fails the job, which restarts
-  from the last good checkpoint and replays, instead of carrying on with transactions about to expire.
+  that does not finish in two minutes fails. With the tolerance at 0, a failure of a kind that
+  Flink counts against it fails the job, which restarts from the last good checkpoint and replays,
+  instead of carrying on with transactions about to expire. Not every failed checkpoint is of that
+  kind: the benchmark runs had 1 to 4 failed checkpoints per job and no restart
+  (docs/benchmarks.md), and which failure reasons Flink counts was not checked here.
 - The job refuses to start unless `interval + checkpoint timeout <= transaction timeout / 2`
   (`weir.flink.guards.check_checkpoint_within_transaction`). The error names the three values and
   the variables that set them, `WEIR_CHECKPOINT_MS` and `WEIR_TXN_TIMEOUT_MS`. The half leaves room

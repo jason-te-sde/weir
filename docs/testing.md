@@ -6,7 +6,7 @@ How the suite is organised, which tests enforce each guarantee, and what is not 
 
 | Guarantee | Tests | CI job |
 | --- | --- | --- |
-| 1. Exactly-once output, with the TaskManager killed mid-run | `tests/integration/test_crash.py` (seed 3, three kills, committed output equal to the reference, at least three restores from a checkpoint); the weekly soak runs the same comparison with ten kills | `integration`; `weekly` for ten kills |
+| 1. Exactly-once output, with the TaskManager killed mid-run | `tests/integration/test_crash.py` (seed 3, three kills, committed output equal to the reference, at least three restores from a checkpoint); a ten-kill version of the same run is configured as the weekly soak, which has not run yet (see below) | `integration` |
 | 2. Event-time results are deterministic and equal a pure reference | `tests/integration/test_flink_vs_reference.py` (seeds 1 and 2, no `behind_watermark`, no uncommitted duplicates without kills); `tests/unit/test_reference.py` (interleaving across partitions does not matter); the property tests of the core under `tests/unit` | `integration`, `unit` |
 | 3. Stream and batch agree; every difference is explained | `tests/integration/test_stream_vs_batch.py` (archive, PySpark backfill, zero mismatches without late events, zero unexplained differences with them); `tests/spark/test_backfill_small.py` and `tests/unit/test_reconcile.py` | `integration` (the PySpark tests run in the tools image inside this job), `unit` |
 | 4. The suite can turn red: injected flaws are caught | `tests/integration/test_flaws.py` (six flaws), `tests/unit/test_flaws_core.py` | `flaws` (one matrix cell per flaw), `unit` |
@@ -21,6 +21,10 @@ Other tests that guard behaviour the guarantees depend on:
 - `tests/integration/test_job_guards.py`: the job refuses a source parallelism above the
   partitions, a transaction timeout above the broker's maximum, and a checkpoint interval that
   outlives the transactions.
+- `tests/unit/test_kafka_io.py`: records enter Kafka through one function, which refuses an arrival
+  time that decreases within a partition, the promise the lateness proof rests on.
+- `tests/integration/conftest.py`: every integration test first makes sure a TaskManager is
+  registered, because one has been seen to exit while a job was cancelled.
 - `tests/integration/test_tombstone.py`: null, empty and non-UTF-8 values do not stall a partition.
 - `tests/integration/test_alerts.py`: the bridge crashes between publishing and committing offsets,
   and the stored alerts still equal the expected set exactly.
@@ -99,15 +103,16 @@ cannot change any output. A scenario without kills does not do this.
   docs/benchmarks.md).
 - **Benchmarks on shared CI runners.** The `bench` workflow exists and was never run.
 - **The `clean-clone` and `weekly` workflows on GitHub.** The clean-clone stage has run locally
-  through `scripts/preflight.sh --all`, on a fresh clone. The weekly soak's command, `weir run
-  --kills 10`, was not run with ten kills; the crash test is the same run with three. Neither
-  workflow has run on GitHub's runners.
+  through `scripts/preflight.sh --all`, on a fresh clone. The weekly soak is configured but not yet
+  run: its command, `weir run --kills 10 --timeout 3000`, was not run with ten kills, and the crash
+  test is the same run with three. Neither workflow has run on GitHub's runners. A workflow test
+  (`tests/unit/test_ci_config.py`) pins the soak's command and its job limit.
 
 ## Running it
 
 ```
 scripts/preflight.sh                  # lint, types, version pins, unit tests (seconds)
-scripts/preflight.sh --integration    # also the stack, tests/spark and tests/integration (about 30 minutes)
+scripts/preflight.sh --integration    # also the stack, tests/spark and tests/integration (about 40 minutes)
 scripts/preflight.sh --flaws          # also the six flaw checks
 scripts/preflight.sh --clean-clone    # also a fresh clone running the quickstart
 scripts/preflight.sh --all            # everything CI runs

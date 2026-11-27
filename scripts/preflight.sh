@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the CI jobs locally. With no argument: lint and unit. --integration, --flaws and
-# --clean-clone add one stage each; --all runs all five (integration alone takes about 30 minutes).
+# --clean-clone add one stage each; --all runs all five (integration alone takes about 40 minutes).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

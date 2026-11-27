@@ -10,8 +10,8 @@ weir is measured as it is tested: the correctness configuration. The Python oper
 `python.fn-execution.bundle.size: 1`, which makes every element a round trip to the Python worker.
 That setting is the workaround for a PyFlink defect that lost events on restore (timers registered
 in a bundle flushed at a checkpoint barrier were missing from the checkpoint); the details are in
-[ADR 0010](design/0010-python-timers-and-checkpoints.md). It makes the Python operators roughly
-three times slower than with PyFlink's default bundles, and the benchmarks do not change it. The
+[ADR 0010](design/0010-python-timers-and-checkpoints.md). ADR 0010 puts the cost at about three times, which is an inference from
+one pair of whole-run times (seed 3, one kill: 468 s against 155 s, in [ADR 0010](design/0010-python-timers-and-checkpoints.md)), not a measured property of the operators; the benchmarks do not change the setting. The
 throughput numbers are therefore low, and low for a known reason: they are the cost of not losing
 events, not the ceiling of the design.
 
@@ -177,8 +177,9 @@ load of 2 to 3 when idle.
 Every run of B1 to B3 had 0 restarts and 0 restores; B4 had 10 restores, one per kill. Each result
 file records, per job, the restart count, the restores, and the completed and failed checkpoints.
 The failed checkpoints of B1 to B3 (1 to 4 per job, counted by Flink) did not appear in the
-checkpoint history the harness polls, so their reasons were not recorded; they did not fail the
-job.
+checkpoint history the harness polls, so their reasons were not recorded. They did not fail the
+job although `tolerable-failed-checkpoints` is 0, so some failure reasons are not counted against
+the tolerance; which ones was not checked.
 
 ### B1: throughput (50,000 events, parallelism 1, 2, 4)
 
@@ -202,8 +203,9 @@ checkpoints per run at parallelism 1, 78 at 2 and 9 or 10 at 4 (the interval is 
 **Why the numbers are low.** These are a few hundred events per second, not thousands. ADR 0010
 attributes this to one element per Python bundle (every event a gRPC round trip to the Python
 worker, in the validate, account and recon operators), in exchange for not losing events on
-restore, and measured the cost at about three times. This document does not measure the design
-with PyFlink's default bundles.
+restore, and inferred the cost at about three times from one pair of whole-run times (468 s against
+155 s, one scenario, one kill). This document does not measure the design with PyFlink's default
+bundles.
 
 ### B2: end-to-end latency (rate 106.1 events/s, 300 s, parallelism 2)
 
@@ -285,8 +287,9 @@ times, so the 10 restores are the figure used.
 B1 to B4 were measured twice: at `336b303`, before the checkpoint timeout settings, and at `eb13537`
 after them. Medians are within 2.2% for B1, within 1% for B2 at p50 and 0.4% at p99, within 5% for B3 median durations
 (115.5 against 113.5 ms and 130.5 against 137 ms, with one larger maximum at 100,000 accounts), and within 1% for B4 medians with a smaller maximum for the
-second clock (33.0 against 41.7 s). No benchmark had a restart or a failover that the earlier one
-did not have; there were 10 restores in B4 both times.
+second clock (33.0 against 41.7 s). B1 to B3 had 0 restarts at `eb13537`. The earlier result files
+did not record restarts for B1 to B3, so the two measurements cannot be compared on restarts there;
+B4 had 10 restores, one per kill, at `eb13537` and the earlier B4 files show 10 as well.
 
 ### What the measurements do not cover
 

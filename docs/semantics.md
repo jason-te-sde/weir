@@ -113,7 +113,10 @@ the reconciliation operator stays: a violation would show up as a `behind_waterm
 fail the test.
 
 The proof assumes what the design promises about the ingest layer: arrival times are monotone per
-partition. The scenario generator checks that and raises if it is violated.
+partition. The harness checks that where it writes records to Kafka (`kafka_io.produce`): a record
+whose arrival time is lower than an earlier record's in the same partition is refused with an error
+that names the partition, the offset and both times. A real ingest layer must keep the promise
+itself; the job does not check it.
 
 ## Features
 

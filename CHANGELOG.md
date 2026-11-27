@@ -3,13 +3,11 @@
 All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
-
-### 0.1.0
+## [Unreleased]
 
 First release.
 
-#### Added
+### Added
 
 - A pure core (`weir.core`, standard library only): strict decoding with eleven rejection reasons,
   per-account deduplication, a data-defined lateness rule, 1-hour and 24-hour features, four rules,
@@ -34,4 +32,4 @@ First release.
 - Documentation: architecture, semantics, operations, testing, benchmarks, lessons, and eleven
   design records.
 - CI: lint, unit tests on Python 3.12 and 3.13, integration, a matrix of injected flaws, a
-  clean-clone run of the quickstart, and a weekly soak with ten kills.
+  clean-clone run of the quickstart, and a weekly ten-kill soak workflow.
