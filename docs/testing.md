@@ -98,9 +98,10 @@ cannot change any output. A scenario without kills does not do this.
   first lost output committed 25,889 of 100,000 decisions in 20 minutes and lost none of them (see
   docs/benchmarks.md).
 - **Benchmarks on shared CI runners.** The `bench` workflow exists and was never run.
-- **The `clean-clone` and `weekly` workflows on GitHub.** They have run locally through
-  `scripts/preflight.sh --all` (the first) and as `weir run --kills`; they have not run on
-  GitHub's runners.
+- **The `clean-clone` and `weekly` workflows on GitHub.** The clean-clone stage has run locally
+  through `scripts/preflight.sh --all`, on a fresh clone. The weekly soak's command, `weir run
+  --kills 10`, was not run with ten kills; the crash test is the same run with three. Neither
+  workflow has run on GitHub's runners.
 
 ## Running it
 
