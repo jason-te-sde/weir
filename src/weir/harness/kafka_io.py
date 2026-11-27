@@ -7,8 +7,30 @@ from confluent_kafka import OFFSET_BEGINNING, Consumer, KafkaError, Producer, To
 from weir.core.model import ProducedRecord
 
 
+def check_arrival_order(records: Sequence[ProducedRecord]) -> None:
+    """Refuse records whose arrival time decreases along a partition, in the order given.
+
+    The design relies on arrival times never decreasing within a partition (docs/semantics.md);
+    this is the one place where records enter Kafka, so it is where the promise is checked.
+    """
+    last: dict[int, ProducedRecord] = {}
+    for record in records:
+        before = last.get(record.partition)
+        if before is not None and record.arrival_time < before.arrival_time:
+            raise ValueError(
+                f"arrival time decreases on partition {record.partition}: offset {record.offset} "
+                f"has {record.arrival_time} ms, after offset {before.offset} with "
+                f"{before.arrival_time} ms"
+            )
+        last[record.partition] = record
+
+
 def produce(records: Sequence[ProducedRecord], bootstrap: str, topic: str = "weir.events") -> None:
-    """Write each record to its own partition with its arrival time as the Kafka timestamp."""
+    """Write each record to its own partition with its arrival time as the Kafka timestamp.
+
+    Raises ValueError, before anything is sent, if arrival time decreases within a partition.
+    """
+    check_arrival_order(records)
     errors: list[str] = []
 
     def on_delivery(error: KafkaError | None, _message: object) -> None:

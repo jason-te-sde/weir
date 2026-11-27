@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 PYTHON = "/opt/venv/bin/python"
 CHECKPOINT_TIMEOUT_MS = 120_000
+DEFAULT_TXN_TIMEOUT_MS = 300_000
 
 FLINK_SETTINGS: dict[str, str] = {
     "python.client.executable": PYTHON,
@@ -39,3 +40,14 @@ def settings_from_env(env: Mapping[str, str]) -> dict[str, str]:
         raise ValueError(f"WEIR_CHECKPOINT_MS={raw!r} is below the limit: at least 1 ms")
     settings["execution.checkpointing.interval"] = f"{interval_ms} ms"
     return settings
+
+
+def txn_timeout_from_env(env: Mapping[str, str]) -> int:
+    """The sinks' transaction timeout: WEIR_TXN_TIMEOUT_MS if it is set, else the default."""
+    raw = env.get("WEIR_TXN_TIMEOUT_MS")
+    if raw is None:
+        return DEFAULT_TXN_TIMEOUT_MS
+    try:
+        return int(raw)
+    except ValueError:
+        raise ValueError(f"WEIR_TXN_TIMEOUT_MS={raw!r} is not an integer") from None

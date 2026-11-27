@@ -121,3 +121,21 @@ def test_the_demo_command_fails_when_the_stream_differs_from_the_reference(
     monkeypatch.setattr(scenario_run, "run_scenario", fake_run)
     assert cli.main(["demo"]) == 1
     assert "differs from the reference" in capsys.readouterr().err
+
+
+def test_the_demo_command_says_why_a_failed_run_failed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    empty = Outputs((), (), (), ())
+    stalled = "watermark at {'0.currentInputWatermark': '5'}: committed counts have not grown"
+
+    def fake_run(seed: int, env: dict[str, str] | None = None, **kwargs: object):  # type: ignore[no-untyped-def]
+        report = Report(False, {"decisions": (1, 0)}, {"decisions": [b'{"m":1}']}, {"dlq": [b"x"]})
+        return scenario_run.RunResult(report, empty, empty, 0, 0, 0, 1, stalled=stalled)
+
+    monkeypatch.setattr(scenario_run, "run_scenario", fake_run)
+    assert cli.main(["demo"]) == 1
+    err = capsys.readouterr().err
+    assert f"stalled: {stalled}" in err
+    assert "missing from decisions" in err
+    assert "unexpected in dlq" in err

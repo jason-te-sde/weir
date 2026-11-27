@@ -23,11 +23,20 @@ def run(records_in: Sequence[ProducedRecord], cfg: Config) -> Outputs:
     """What a correct pipeline emits for these records, computed single-threaded."""
     emitted: list[Emit] = []
 
-    ordered = sorted(records_in, key=lambda r: (r.partition, r.offset))
+    # Records are processed in the order given, so a test can interleave partitions. Within one
+    # partition the offsets must ascend, as a consumer would read them.
+    last_offset: dict[int, int] = {}
+    for rec in records_in:
+        if rec.offset <= last_offset.get(rec.partition, -1):
+            raise ValueError(
+                f"offset {rec.offset} of partition {rec.partition} comes after offset "
+                f"{last_offset[rec.partition]}; offsets must ascend within a partition"
+            )
+        last_offset[rec.partition] = rec.offset
     account_states: dict[str, account.AccountState | None] = {}
     account_timers: dict[str, set[int]] = defaultdict(set)
     forwards: list[Event] = []
-    for rec in ordered:
+    for rec in records_in:
         item = decode(rec.value, rec.arrival_time, cfg)
         if isinstance(item, Heartbeat):
             continue

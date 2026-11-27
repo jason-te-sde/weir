@@ -19,7 +19,7 @@ def test_run_prints_why_the_outputs_stopped_short(
     stalled = "watermark at {'0.currentInputWatermark': '5'}: committed counts have not grown"
 
     def fake_run(
-        seed: int, env: dict[str, str] | None = None, kills: int = 0
+        seed: int, env: dict[str, str] | None = None, kills: int = 0, **kwargs: object
     ) -> scenario_run.RunResult:
         report = Report(False, {"decisions": (1, 0)}, {"decisions": [b"{}"]}, {})
         return scenario_run.RunResult(report, empty, empty, 0, 0, 0, 1.0, stalled=stalled)
@@ -36,7 +36,7 @@ def test_run_passes_the_kill_count_and_fails_on_a_record_behind_the_watermark(
     seen: list[int] = []
 
     def fake_run(
-        seed: int, env: dict[str, str] | None = None, kills: int = 0
+        seed: int, env: dict[str, str] | None = None, kills: int = 0, **kwargs: object
     ) -> scenario_run.RunResult:
         seen.append(kills)
         return scenario_run.RunResult(Report(True, {}, {}, {}), empty, empty, 2, 0, 0, 1.0)
@@ -53,7 +53,7 @@ def test_run_fails_when_the_kills_did_not_each_cause_a_restore(
     empty = Outputs((), (), (), ())
 
     def fake_run(
-        seed: int, env: dict[str, str] | None = None, kills: int = 0
+        seed: int, env: dict[str, str] | None = None, kills: int = 0, **kwargs: object
     ) -> scenario_run.RunResult:
         return scenario_run.RunResult(Report(True, {}, {}, {}), empty, empty, 0, 2, 0, 1.0)
 
@@ -139,3 +139,22 @@ def test_bench_commands_parse_their_options() -> None:
     assert (args.rate, args.checkpoint_ms, args.seconds) == (120.0, [1000], 300)
     args = parser.parse_args(["bench", "recovery", "--from-throughput", "t.json"])
     assert (args.kills, args.fraction) == (10, 0.5)
+
+
+def test_run_gives_a_budget_that_grows_with_the_kills_unless_told_otherwise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    empty = Outputs((), (), (), ())
+    seen: list[object] = []
+
+    def fake_run(
+        seed: int, env: dict[str, str] | None = None, kills: int = 0, **kwargs: object
+    ) -> scenario_run.RunResult:
+        seen.append(kwargs.get("timeout_s"))
+        return scenario_run.RunResult(Report(True, {}, {}, {}), empty, empty, 0, kills, 0, 1.0)
+
+    monkeypatch.setattr(scenario_run, "run_scenario", fake_run)
+    assert cli.main(["run", "--seed", "1"]) == 0
+    assert cli.main(["run", "--seed", "1", "--kills", "10"]) == 0
+    assert cli.main(["run", "--seed", "1", "--kills", "10", "--timeout", "5000"]) == 0
+    assert seen == [1200, 2400, 5000]

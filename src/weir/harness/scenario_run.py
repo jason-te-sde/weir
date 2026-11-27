@@ -101,6 +101,19 @@ def _behind_watermark(late: tuple[bytes, ...]) -> int:
     return sum(1 for record in late if json.loads(record)["reason"] == "behind_watermark")
 
 
+def reference_config(job_env: Mapping[str, str]) -> Config:
+    """The reference's Config: the job's environment minus the flaw, with the harness settle window.
+
+    A setting that changes results (the allowed lateness) must reach the reference as well as the
+    job, or a run reports a difference that is not a defect. The flaw is the thing under test, so
+    the reference never gets it. Settings that only shape the job (checkpoint interval,
+    transaction timeout) do not change results and are ignored here.
+    """
+    env = {name: value for name, value in job_env.items() if name != "WEIR_FLAW"}
+    env["WEIR_SETTLE_WINDOW_MS"] = str(SETTLE_WINDOW_MS)
+    return Config.from_env(env)
+
+
 def run_scenario(
     seed: int,
     env: Mapping[str, str] | None = None,
@@ -122,7 +135,17 @@ def run_scenario(
     job_env = {**(env or {}), "WEIR_SETTLE_WINDOW_MS": str(SETTLE_WINDOW_MS)}
     job_id = job_control.submit(job_env)
     try:
-        return _run_submitted(job_id, rest, bootstrap, seed, kills, timeout_s, started, spec)
+        return _run_submitted(
+            job_id,
+            rest,
+            bootstrap,
+            seed,
+            kills,
+            timeout_s,
+            started,
+            spec,
+            reference_config(job_env),
+        )
     finally:
         job_control.cancel_all(rest)
 
@@ -164,10 +187,11 @@ def _run_submitted(
     timeout_s: int,
     started: float,
     spec: ScenarioSpec | None = None,
+    cfg: Config | None = None,
 ) -> RunResult:
     job_control.wait_running(job_id, rest=rest)
 
-    cfg = Config(settle_window_ms=SETTLE_WINDOW_MS)
+    cfg = cfg or Config(settle_window_ms=SETTLE_WINDOW_MS)
     records = generate(spec or ScenarioSpec(seed), cfg)
     expected = run(records, cfg)
     produce(records, bootstrap)

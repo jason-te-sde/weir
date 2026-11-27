@@ -34,7 +34,10 @@ def test_a_matched_reconciliation_raises_no_alert() -> None:
     assert alert_for("weir.recon", _recon("matched")) is None
 
 
-@pytest.mark.parametrize("outcome", ["mismatch", "unsettled", "orphan_settle"])
+@pytest.mark.parametrize(
+    "outcome",
+    ["amount_mismatch", "unsettled", "orphan_settlement", "extra_settlement", "duplicate_auth"],
+)
 def test_every_other_reconciliation_outcome_raises_an_alert(outcome: str) -> None:
     assert alert_for("weir.recon", _recon(outcome)) is not None
 

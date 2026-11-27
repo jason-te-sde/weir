@@ -5,10 +5,14 @@ import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from weir.harness import job_control
 from weir.harness.flink_rest import FlinkRest
 from weir.harness.topics import TOPICS, reset_topics
+
+if TYPE_CHECKING:
+    from weir.harness.scenario_run import RunResult
 
 DEFAULT_BOOTSTRAP = "localhost:19092"
 DEFAULT_FLINK_REST = "http://localhost:8081"
@@ -57,19 +61,8 @@ def _job_cancel(args: argparse.Namespace) -> int:
     return 0
 
 
-def _run(args: argparse.Namespace) -> int:
-    from weir.harness.scenario_run import run_scenario
-
-    result = run_scenario(
-        args.seed, env=dict(item.split("=", 1) for item in args.env), kills=args.kills
-    )
-    for topic, (want, got) in result.report.per_topic.items():
-        print(f"{topic}: expected {want}, committed {got}")
-    print(
-        f"equal={result.report.equal} behind_watermark={result.behind_watermark} "
-        f"restored_checkpoints={result.restored_checkpoints} "
-        f"uncommitted_duplicates={result.uncommitted_duplicates} seconds={result.seconds:.0f}"
-    )
+def _print_failure(result: "RunResult") -> None:
+    """Why a run differs from the reference: the stall, the diff and the late-event count."""
     if result.stalled:
         print(f"stalled: {result.stalled}", file=sys.stderr)
     for topic, records in result.report.missing.items():
@@ -82,6 +75,26 @@ def _run(args: argparse.Namespace) -> int:
         print(
             f"{result.behind_watermark} on-time events fell behind the watermark", file=sys.stderr
         )
+
+
+def _run(args: argparse.Namespace) -> int:
+    from weir.harness.scenario_run import run_scenario
+
+    timeout_s = args.timeout if args.timeout is not None else 1200 + 120 * args.kills
+    result = run_scenario(
+        args.seed,
+        env=dict(item.split("=", 1) for item in args.env),
+        kills=args.kills,
+        timeout_s=timeout_s,
+    )
+    for topic, (want, got) in result.report.per_topic.items():
+        print(f"{topic}: expected {want}, committed {got}")
+    print(
+        f"equal={result.report.equal} behind_watermark={result.behind_watermark} "
+        f"restored_checkpoints={result.restored_checkpoints} "
+        f"uncommitted_duplicates={result.uncommitted_duplicates} seconds={result.seconds:.0f}"
+    )
+    _print_failure(result)
     short_of_restores = result.restored_checkpoints < args.kills
     if short_of_restores:
         print(
@@ -116,6 +129,7 @@ def _demo(_args: argparse.Namespace) -> int:
             f"behind_watermark={result.behind_watermark})",
             file=sys.stderr,
         )
+        _print_failure(result)
         return 1
     print(
         f"the stream's output matches the reference byte for byte; "
@@ -386,6 +400,13 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--env", action="append", default=[], metavar="NAME=VALUE")
     run.add_argument(
         "--kills", type=int, default=0, help="kill the TaskManager this many times during the run"
+    )
+    run.add_argument(
+        "--timeout",
+        type=int,
+        default=None,
+        metavar="SECONDS",
+        help="budget for each wait of the run (default: 1200 plus 120 per kill)",
     )
     run.set_defaults(handler=_run)
 

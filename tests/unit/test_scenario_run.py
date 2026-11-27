@@ -98,3 +98,44 @@ def test_a_run_makes_sure_a_taskmanager_is_registered_before_it_submits(
     monkeypatch.setattr(scenario_run, "_run_submitted", lambda *_a, **_k: calls.append("run"))
     scenario_run.run_scenario(1)
     assert calls[:4] == ["cancel", "ensure", "reset", "submit"]
+
+
+def test_a_run_hands_its_timeout_to_every_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[object] = []
+    monkeypatch.setattr(scenario_run.job_control, "cancel_all", lambda *_a, **_k: None)
+    monkeypatch.setattr(scenario_run, "ensure_taskmanager", lambda *_a, **_k: None)
+    monkeypatch.setattr(scenario_run, "reset_topics", lambda *_a, **_k: None)
+    monkeypatch.setattr(scenario_run.job_control, "submit", lambda *_a, **_k: "job")
+    monkeypatch.setattr(scenario_run, "_run_submitted", lambda *a, **_k: seen.append(a[5]))
+    scenario_run.run_scenario(1, timeout_s=4321)
+    assert seen == [4321]
+
+
+def test_the_reference_follows_the_job_settings_that_change_results_but_not_the_flaw() -> None:
+    cfg = scenario_run.reference_config(
+        {
+            "WEIR_ALLOWED_LATENESS_MS": "5000",
+            "WEIR_FLAW": "no_tiebreak",
+            "WEIR_CHECKPOINT_MS": "1000",
+            "WEIR_SETTLE_WINDOW_MS": "1",
+        }
+    )
+    assert cfg.allowed_lateness_ms == 5000
+    assert cfg.flaw.value == "none"
+    assert cfg.settle_window_ms == scenario_run.SETTLE_WINDOW_MS
+
+
+def test_the_job_and_the_reference_get_the_same_settle_window_and_lateness(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    submitted: list[dict[str, str]] = []
+    monkeypatch.setattr(scenario_run.job_control, "cancel_all", lambda *_a, **_k: None)
+    monkeypatch.setattr(scenario_run, "ensure_taskmanager", lambda *_a, **_k: None)
+    monkeypatch.setattr(scenario_run, "reset_topics", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        scenario_run.job_control, "submit", lambda env, **_k: submitted.append(dict(env)) or "job"
+    )
+    monkeypatch.setattr(scenario_run, "_run_submitted", lambda *_a, **_k: None)
+    scenario_run.run_scenario(1, env={"WEIR_ALLOWED_LATENESS_MS": "5000"})
+    assert submitted[0]["WEIR_ALLOWED_LATENESS_MS"] == "5000"
+    assert submitted[0]["WEIR_SETTLE_WINDOW_MS"] == str(scenario_run.SETTLE_WINDOW_MS)

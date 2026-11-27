@@ -2,6 +2,8 @@ import json
 import random
 from collections import defaultdict
 
+import pytest
+
 from tests.oracles import oracle_decisions, oracle_recon
 from weir.core.decode import decode
 from weir.core.model import Auth, ProducedRecord, Settle
@@ -71,3 +73,10 @@ def test_outputs_are_sorted(default_outputs: Outputs) -> None:
         default_outputs.dlq,
     ):
         assert list(out) == sorted(out)
+
+
+def test_a_partition_whose_offsets_do_not_ascend_is_refused() -> None:
+    first = ProducedRecord(0, 1, 10, b"{}")
+    second = ProducedRecord(0, 0, 20, b"{}")
+    with pytest.raises(ValueError, match=r"offset 0 of partition 0.*offset 1"):
+        run([first, second], CFG2H)

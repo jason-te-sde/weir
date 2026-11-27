@@ -2,6 +2,7 @@ import os
 
 import pytest
 
+from weir.harness.crash import ensure_taskmanager
 from weir.harness.flink_rest import FlinkRest
 
 
@@ -22,3 +23,9 @@ def bootstrap() -> str:
 @pytest.fixture(scope="session")
 def rest() -> FlinkRest:
     return FlinkRest(os.environ.get("WEIR_FLINK_REST", "http://localhost:8081"))
+
+
+@pytest.fixture(autouse=True)
+def _taskmanager_registered(rest: FlinkRest) -> None:
+    """A TaskManager can exit while the previous test's job is cancelled; start one if so."""
+    ensure_taskmanager(rest)

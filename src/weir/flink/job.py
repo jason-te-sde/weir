@@ -28,11 +28,10 @@ from weir.flink.guards import (
     check_source_parallelism,
     check_transaction_timeout,
 )
-from weir.flink.settings import CHECKPOINT_TIMEOUT_MS, settings_from_env
+from weir.flink.settings import CHECKPOINT_TIMEOUT_MS, settings_from_env, txn_timeout_from_env
 
 EVENTS_TOPIC = "weir.events"
 DEFAULT_BOOTSTRAP = "kafka:9092"
-DEFAULT_TXN_TIMEOUT_MS = 300_000
 
 
 def _bytes() -> object:
@@ -85,7 +84,7 @@ def _attach_sink(stream: DataStream, name: str, bootstrap: str, cfg: Config, tim
 def main() -> None:
     cfg = Config.from_env(os.environ)
     bootstrap = os.environ.get("WEIR_BOOTSTRAP", DEFAULT_BOOTSTRAP)
-    timeout_ms = int(os.environ.get("WEIR_TXN_TIMEOUT_MS", str(DEFAULT_TXN_TIMEOUT_MS)))
+    timeout_ms = txn_timeout_from_env(os.environ)
 
     conf = Configuration()
     settings = settings_from_env(os.environ)
