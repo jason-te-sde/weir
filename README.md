@@ -23,9 +23,8 @@ reference, and in agreement with an independent PySpark recomputation.
 ## Quickstart
 
 Docker is the only requirement, and the stack needs several GB of memory: the TaskManager has a
-3072 MB process size and the Kafka broker a 768 MB heap, and during the demo on the benchmark
-machine (a 7.75 GiB Docker VM) `docker stats` showed about 5 GiB in use across the four
-containers. The second command runs in a container that mounts the host's Docker socket, to submit
+3072 MB process size and the Kafka broker a 768 MB heap, and every measurement in this repository
+ran on a Docker VM with 7.75 GiB. The second command runs in a container that mounts the host's Docker socket, to submit
 the job; see [SECURITY.md](SECURITY.md). From a clone of this repository:
 
 ```bash
