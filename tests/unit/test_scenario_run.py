@@ -78,3 +78,23 @@ def test_a_run_without_kills_needs_no_final_heartbeats() -> None:
     assert scenario_run._kill_phase("job", rest, "b", 1, 0, records, 100, 60) == []
     with pytest.raises(ValueError, match="not a heartbeat"):
         scenario_run._kill_phase("job", rest, "b", 1, 1, records, 100, 60)
+
+
+def test_a_run_makes_sure_a_taskmanager_is_registered_before_it_submits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A TaskManager can exit when the previous job is cancelled; a job needs one to get slots."""
+    calls: list[str] = []
+    monkeypatch.setattr(
+        scenario_run.job_control, "cancel_all", lambda *_a, **_k: calls.append("cancel")
+    )
+    monkeypatch.setattr(
+        scenario_run, "ensure_taskmanager", lambda *_a, **_k: calls.append("ensure")
+    )
+    monkeypatch.setattr(scenario_run, "reset_topics", lambda *_a, **_k: calls.append("reset"))
+    monkeypatch.setattr(
+        scenario_run.job_control, "submit", lambda *_a, **_k: calls.append("submit") or "job"
+    )
+    monkeypatch.setattr(scenario_run, "_run_submitted", lambda *_a, **_k: calls.append("run"))
+    scenario_run.run_scenario(1)
+    assert calls[:4] == ["cancel", "ensure", "reset", "submit"]

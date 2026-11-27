@@ -39,7 +39,9 @@ timestamps, exact 1-hour and 24-hour spacing, a hard-cap amount, an amount spike
 account with 2,000 authorizations inside an hour. Seed 1 has 47,955 records. Each partition ends
 with a far-ahead flush heartbeat so that every timer fires.
 
-The harness (`weir.harness.scenario_run`) cancels any job, recreates the topics, submits the job,
+The harness (`weir.harness.scenario_run`) cancels any job, makes sure a TaskManager is registered
+(cancelling a job can make the TaskManager exit, [lessons](lessons.md); the harness starts it
+again), recreates the topics, submits the job,
 produces the scenario, waits until the committed outputs have settled, reads all four output topics
 with `read_committed`, and compares each as a sorted multiset of bytes with the output of
 `weir.reference.runtime.run` on the same input. The report names the first differing records. It

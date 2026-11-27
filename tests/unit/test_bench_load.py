@@ -5,7 +5,7 @@ import pytest
 
 from weir.bench.checkpoints import completed_in_window, merge_history
 from weir.bench.latency import latencies_ms
-from weir.bench.load import EventMaker, ensure_taskmanager
+from weir.bench.load import EventMaker
 from weir.bench.recovery import recovery_times
 from weir.bench.throughput import rate_from_throughput
 from weir.core.config import Config
@@ -134,47 +134,6 @@ def test_completed_in_window_filters_on_trigger_time_and_status() -> None:
     done, failed = completed_in_window(seen, 2000, 8000)
     assert [c["id"] for c in done] == [2]
     assert failed == 1
-
-
-class _Rest:
-    """Reports the TaskManager counts in order, then the last one for ever."""
-
-    def __init__(self, registered: list[int]) -> None:
-        self._registered = registered
-
-    def overview(self) -> dict[str, int]:
-        count = self._registered.pop(0) if len(self._registered) > 1 else self._registered[0]
-        return {"taskmanagers": count}
-
-
-def _ensure(counts: list[int], **kwargs: float) -> list[float]:
-    started: list[float] = []
-    slept: list[float] = []
-    ensure_taskmanager(
-        _Rest(counts),  # type: ignore[arg-type]
-        start=lambda: started.append(1),
-        sleep=slept.append,
-        **kwargs,
-    )
-    return [len(started), *slept]
-
-
-def test_a_registered_taskmanager_is_left_alone_after_the_confirmation_pause() -> None:
-    assert _ensure([1, 1]) == [0, 15]
-
-
-def test_a_missing_taskmanager_is_started_and_awaited() -> None:
-    assert _ensure([0, 0, 1, 1]) == [2, 1, 1, 15]
-
-
-def test_a_taskmanager_that_vanishes_during_the_pause_is_started_again() -> None:
-    # Registered, gone after the pause (it was shutting down), started again, registered for good.
-    assert _ensure([1, 0, 0, 1, 1]) == [1, 15, 1, 15]
-
-
-def test_a_taskmanager_that_never_registers_is_reported() -> None:
-    with pytest.raises(TimeoutError, match="no TaskManager registered 0 s after starting it"):
-        _ensure([0], timeout_s=0)
 
 
 def test_failed_checkpoints_carry_their_reasons() -> None:

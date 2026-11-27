@@ -23,6 +23,7 @@ from weir.core.config import Config
 from weir.core.model import Auth, Settle
 from weir.gen.ingest import partition_for
 from weir.harness import crash, job_control
+from weir.harness.crash import ensure_taskmanager
 from weir.harness.flink_rest import FlinkRest
 from weir.harness.topics import reset_topics
 
@@ -340,34 +341,6 @@ def wait_until(
         if time.monotonic() > deadline:
             raise TimeoutError(f"{what} did not happen within {timeout_s:g} s")
         time.sleep(poll_s)
-
-
-def ensure_taskmanager(
-    rest: FlinkRest,
-    *,
-    timeout_s: float = 120,
-    confirm_s: float = 15,
-    start: Callable[[], None] = crash.start_taskmanager,
-    sleep: Callable[[float], None] = time.sleep,
-) -> None:
-    """Return once a TaskManager is registered and has stayed registered for `confirm_s`.
-
-    A TaskManager has been seen to exit on its own while a job was being cancelled (a fatal error
-    in the exception handler of a task being cancelled), and it stays registered for about ten
-    seconds while it shuts down. A benchmark that started without one would wait for slots that
-    never come, so a missing one is started again and the check repeats until one stays.
-    """
-    deadline = time.monotonic() + timeout_s
-    while True:
-        if int(rest.overview()["taskmanagers"]) >= 1:
-            sleep(confirm_s)
-            if int(rest.overview()["taskmanagers"]) >= 1:
-                return
-        elif time.monotonic() > deadline:
-            raise TimeoutError(f"no TaskManager registered {timeout_s:g} s after starting it")
-        else:
-            start()
-            sleep(1)
 
 
 def fresh_taskmanager(

@@ -111,12 +111,30 @@ scenario ([docs/testing.md](testing.md)), and no alert-volume figure is quoted.
 
 ### The TaskManager can exit when a job is cancelled
 
-Four times during the first benchmark measurements the TaskManager died while a job was being
-cancelled, with a fatal "exception in exception handler of task recon". The stack trace was not
-kept, and the cause was not investigated. Two of three attempts at one benchmark were lost to it.
-The benchmark harness now starts a missing TaskManager and waits for one that stays registered. The
-integration suite cancels jobs between tests too, and the same race can in principle hit it; across
-the runs of this project the suites passed.
+Cancelling a job can kill the TaskManager. Four times during the first benchmark measurements it
+died while a job was being cancelled, and the same happened in the flaw tests: after the
+three-kill run (`at_least_once_sink`) was cancelled, the TaskManager exited with code 1, and every
+later job found no slots and committed nothing for 180 s, so five of six flaw tests failed. The
+TaskManager log of that run:
+
+```
+ERROR org.apache.flink.runtime.taskmanager.Task - FATAL - exception in exception handler of task account -> (Map, _stream_key_by_map_operator, ..., sink-decisions: Writer -> sink-decisions: Committer) (2/2)
+java.lang.IllegalStateException: Reference count must not be negative.
+    at org.apache.beam.runners.fnexecution.control.DefaultJobBundleFactory$WrappedSdkHarnessClient.unref(DefaultJobBundleFactory.java:711)
+    at org.apache.beam.runners.fnexecution.control.DefaultJobBundleFactory.close(DefaultJobBundleFactory.java:375)
+    at org.apache.flink.streaming.api.runners.python.beam.PythonSharedResources.close(PythonSharedResources.java:67)
+    at org.apache.flink.runtime.memory.SharedResources$LeasedResource.dispose(SharedResources.java:180)
+    ...
+    at org.apache.flink.streaming.api.runners.python.beam.BeamPythonFunctionRunner.close(BeamPythonFunctionRunner.java:329)
+ERROR org.apache.flink.runtime.taskexecutor.TaskManagerRunner - Fatal error occurred while executing the TaskManager. Shutting it down...
+INFO  org.apache.flink.runtime.taskexecutor.TaskManagerRunner - Terminating TaskManagerRunner with exit code 1.
+```
+
+So the shared Python resources of the operator are released twice while the task is being
+cancelled, and Flink treats an exception in a task's exception handler as fatal for the whole
+TaskManager. Why the count goes negative was not investigated. The harness therefore makes sure a TaskManager is registered before every scenario run
+and every benchmark run (`weir.harness.crash.ensure_taskmanager`), starting the container again if
+it exited. A real deployment would have its orchestrator restart the TaskManager.
 
 ### A TaskManager that has run many jobs ran out of direct memory
 

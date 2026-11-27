@@ -10,6 +10,7 @@ from weir.core.model import ProducedRecord
 from weir.gen.scenario import ScenarioSpec, generate
 from weir.harness import crash, job_control
 from weir.harness.compare import TOPIC_FIELDS, Report, diff
+from weir.harness.crash import ensure_taskmanager
 from weir.harness.flink_rest import FlinkRest
 from weir.harness.kafka_io import produce, read_all
 from weir.harness.topics import reset_topics
@@ -116,6 +117,7 @@ def run_scenario(
     rest = FlinkRest(os.environ.get("WEIR_FLINK_REST", "http://localhost:8081"))
 
     job_control.cancel_all(rest)
+    ensure_taskmanager(rest)
     reset_topics(bootstrap)
     job_env = {**(env or {}), "WEIR_SETTLE_WINDOW_MS": str(SETTLE_WINDOW_MS)}
     job_id = job_control.submit(job_env)
