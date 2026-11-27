@@ -194,4 +194,4 @@ def rate_from_throughput(path: Path, parallelism: int, fraction: float) -> float
 
 
 def default_bootstrap() -> str:
-    return os.environ.get("WEIR_BOOTSTRAP", "localhost:19092")
+    return os.environ.get("WEIR_BOOTSTRAP", "127.0.0.1:19092")

@@ -17,12 +17,12 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 @pytest.fixture(scope="session")
 def bootstrap() -> str:
-    return os.environ.get("WEIR_BOOTSTRAP", "localhost:19092")
+    return os.environ.get("WEIR_BOOTSTRAP", "127.0.0.1:19092")
 
 
 @pytest.fixture(scope="session")
 def rest() -> FlinkRest:
-    return FlinkRest(os.environ.get("WEIR_FLINK_REST", "http://localhost:8081"))
+    return FlinkRest(os.environ.get("WEIR_FLINK_REST", "http://127.0.0.1:8081"))
 
 
 @pytest.fixture(autouse=True)

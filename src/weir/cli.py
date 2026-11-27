@@ -14,9 +14,9 @@ from weir.harness.topics import TOPICS, reset_topics
 if TYPE_CHECKING:
     from weir.harness.scenario_run import RunResult
 
-DEFAULT_BOOTSTRAP = "localhost:19092"
-DEFAULT_FLINK_REST = "http://localhost:8081"
-DEFAULT_MOTO_ENDPOINT = "http://localhost:5050"
+DEFAULT_BOOTSTRAP = "127.0.0.1:19092"
+DEFAULT_FLINK_REST = "http://127.0.0.1:8081"
+DEFAULT_MOTO_ENDPOINT = "http://127.0.0.1:5050"
 
 
 def _topics_reset(args: argparse.Namespace) -> int:

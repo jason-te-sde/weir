@@ -86,9 +86,9 @@ repository is mounted into it. Versions are pinned in one file, `docker/versions
 
 | Address | Where |
 | --- | --- |
-| Kafka | `localhost:19092` from the host, `kafka:9092` from containers (`WEIR_BOOTSTRAP`) |
-| Flink REST | `http://localhost:8081` (`WEIR_FLINK_REST`) |
-| moto | `http://localhost:5050` from the host, `http://moto:5000` from containers (`WEIR_MOTO_ENDPOINT`) |
+| Kafka | `127.0.0.1:19092` from the host, `kafka:9092` from containers (`WEIR_BOOTSTRAP`) |
+| Flink REST | `http://127.0.0.1:8081` (`WEIR_FLINK_REST`) |
+| moto | `http://127.0.0.1:5050` from the host, `http://moto:5000` from containers (`WEIR_MOTO_ENDPOINT`) |
 
 ## Commands
 

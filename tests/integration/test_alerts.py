@@ -17,8 +17,8 @@ from weir.harness.topics import reset_topics
 from weir.reference import runtime as reference
 from weir.reference.runtime import Outputs
 
-MOTO = os.environ.get("WEIR_MOTO_ENDPOINT", "http://localhost:5050")
-BOOTSTRAP = os.environ.get("WEIR_BOOTSTRAP", "localhost:19092")
+MOTO = os.environ.get("WEIR_MOTO_ENDPOINT", "http://127.0.0.1:5050")
+BOOTSTRAP = os.environ.get("WEIR_BOOTSTRAP", "127.0.0.1:19092")
 CFG2H = Config(settle_window_ms=7_200_000)
 CRASH_AFTER = 50
 # moto's SQS send slows linearly with queue depth, so the full 400-account scenario (27,000

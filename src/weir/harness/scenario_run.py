@@ -126,8 +126,8 @@ def run_scenario(
     `spec` replaces the default scenario of the seed (the quickstart demo runs a smaller one).
     """
     started = time.monotonic()
-    bootstrap = os.environ.get("WEIR_BOOTSTRAP", "localhost:19092")
-    rest = FlinkRest(os.environ.get("WEIR_FLINK_REST", "http://localhost:8081"))
+    bootstrap = os.environ.get("WEIR_BOOTSTRAP", "127.0.0.1:19092")
+    rest = FlinkRest(os.environ.get("WEIR_FLINK_REST", "http://127.0.0.1:8081"))
 
     job_control.cancel_all(rest)
     ensure_taskmanager(rest)

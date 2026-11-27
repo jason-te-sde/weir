@@ -9,7 +9,7 @@ Useful first looks:
 ```
 weir status                                   # the cluster and its jobs
 docker compose ps                             # container health
-curl -s localhost:8081/jobs/<jid>/exceptions  # why the job last restarted
+curl -s 127.0.0.1:8081/jobs/<jid>/exceptions  # why the job last restarted
 ```
 
 ## Consumer lag
@@ -41,13 +41,13 @@ Committed output trails the input by up to one checkpoint interval even when not
 **Confirm.**
 
 ```
-curl -s localhost:8081/jobs/<jid>/checkpoints
+curl -s 127.0.0.1:8081/jobs/<jid>/checkpoints
 ```
 
 Look at `counts` (`failed`, `restored`, `in_progress`) and at `latest.failed`.
 `tolerable-failed-checkpoints` is 0, so a failed checkpoint of a kind that Flink counts against the
 tolerance fails the job, which restarts from the last good checkpoint;
-`curl -s localhost:8081/jobs/<jid>/exceptions` shows the reason. Some failure reasons are not
+`curl -s 127.0.0.1:8081/jobs/<jid>/exceptions` shows the reason. Some failure reasons are not
 counted: the benchmark runs had 1 to 4 failed checkpoints per job without a restart
 ([docs/benchmarks.md](benchmarks.md)), so a nonzero `failed` count does not by itself mean a
 failover. A checkpoint that takes longer than 120 s is failed on purpose
@@ -66,8 +66,8 @@ passes them.
 **Confirm.** Read the watermark of the account operator:
 
 ```
-curl -s localhost:8081/jobs/<jid> | python3 -c 'import sys,json; [print(v["id"], v["name"][:30]) for v in json.load(sys.stdin)["vertices"]]'
-curl -s localhost:8081/jobs/<jid>/vertices/<account-vertex-id>/watermarks
+curl -s 127.0.0.1:8081/jobs/<jid> | python3 -c 'import sys,json; [print(v["id"], v["name"][:30]) for v in json.load(sys.stdin)["vertices"]]'
+curl -s 127.0.0.1:8081/jobs/<jid>/vertices/<account-vertex-id>/watermarks
 ```
 
 A value of `-9223372036854775808` is `Long.MIN_VALUE`: that subtask has not seen a watermark. There
@@ -140,7 +140,7 @@ Restore the defaults, or raise the transaction timeout and the broker maximum to
 **Confirm.**
 
 ```
-curl -s localhost:8081/jobs/<jid>/exceptions
+curl -s 127.0.0.1:8081/jobs/<jid>/exceptions
 docker compose logs --tail 200 taskmanager
 docker stats --no-stream
 ```

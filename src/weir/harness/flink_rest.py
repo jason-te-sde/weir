@@ -7,7 +7,7 @@ from typing import Any, cast
 class FlinkRest:
     """A small client for the Flink REST API, built on urllib only."""
 
-    def __init__(self, base_url: str = "http://localhost:8081") -> None:
+    def __init__(self, base_url: str = "http://127.0.0.1:8081") -> None:
         self._base = base_url.rstrip("/")
 
     def _request(self, path: str, method: str = "GET") -> Any:
