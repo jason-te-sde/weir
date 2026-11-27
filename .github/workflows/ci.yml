@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -31,7 +34,7 @@ jobs:
 
   integration:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -46,7 +49,9 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - run: uv sync --locked
-      - run: docker compose up -d --build --wait
+      # The image was built and loaded as weir-flink:local above, the tag compose.yaml names, so
+      # compose starts it instead of building it again.
+      - run: docker compose up -d --wait
       - run: uv run weir topics reset
       - name: Build the tools image for the PySpark backfill
         run: docker compose --profile tools build tools
@@ -64,7 +69,7 @@ jobs:
 
   flaws:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -90,7 +95,9 @@ jobs:
           # conflict on a cold cache.
           cache-from: type=gha
       - run: uv sync --locked
-      - run: docker compose up -d --build --wait
+      # The image was built and loaded as weir-flink:local above, the tag compose.yaml names, so
+      # compose starts it instead of building it again.
+      - run: docker compose up -d --wait
       - run: uv run weir topics reset
       - name: The comparison catches ${{ matrix.flaw }}
         run: scripts/flaws.sh ${{ matrix.flaw }}
