@@ -158,3 +158,21 @@ def test_run_gives_a_budget_that_grows_with_the_kills_unless_told_otherwise(
     assert cli.main(["run", "--seed", "1", "--kills", "10"]) == 0
     assert cli.main(["run", "--seed", "1", "--kills", "10", "--timeout", "5000"]) == 0
     assert seen == [1200, 2400, 5000]
+
+
+def test_run_replays_at_the_live_like_rate_unless_told_otherwise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    empty = Outputs((), (), (), ())
+    seen: list[object] = []
+
+    def fake_run(
+        seed: int, env: dict[str, str] | None = None, kills: int = 0, **kwargs: object
+    ) -> scenario_run.RunResult:
+        seen.append(kwargs.get("produce_rate"))
+        return scenario_run.RunResult(Report(True, {}, {}, {}), empty, empty, 0, kills, 0, 1.0)
+
+    monkeypatch.setattr(scenario_run, "run_scenario", fake_run)
+    assert cli.main(["run", "--seed", "1"]) == 0
+    assert cli.main(["run", "--seed", "1", "--rate", "75"]) == 0
+    assert seen == [scenario_run.REPLAY_RATE, 75.0]

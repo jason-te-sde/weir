@@ -1,3 +1,4 @@
+import threading
 import time
 from collections.abc import Callable, Sequence
 from typing import Literal
@@ -31,6 +32,7 @@ def produce(
     topic: str = "weir.events",
     *,
     rate: float | None = None,
+    stop: threading.Event | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
@@ -39,7 +41,9 @@ def produce(
     Without `rate` everything is sent at once, in the order given. With `rate` (records per
     second) the records are sent in arrival order, one every 1 / rate seconds, so a replay can
     be held to the speed of a slow reader's machine; the Kafka timestamps are the same either way,
-    so the results do not change. `clock` and `sleep` are injectable for tests.
+    so the results do not change. `stop`, if given, is checked before each record: once it is set
+    nothing further is sent, what was sent is flushed, and the call returns. `clock` and `sleep`
+    are injectable for tests.
 
     Raises ValueError, before anything is sent, if arrival time decreases within a partition or
     `rate` is not positive.
@@ -65,10 +69,14 @@ def produce(
     )
     started = clock()
     for index, record in enumerate(records):
+        if stop is not None and stop.is_set():
+            break
         if rate is not None:
             owed = started + index / rate - clock()
             if owed > 0:
                 sleep(owed)
+            if stop is not None and stop.is_set():
+                break
         while True:
             try:
                 producer.produce(

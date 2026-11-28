@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -146,3 +147,28 @@ def test_equal_arrival_times_across_partitions_keep_the_given_order(fake_time: F
     ]
     kafka_io.produce(records, "b", rate=10, clock=fake_time.monotonic, sleep=fake_time.sleep)
     assert [p for p, _s in FakeProducer.sent] == [1, 0, 2]
+
+
+@pytest.mark.parametrize("rate", [None, 10])
+def test_a_set_stop_event_sends_nothing_further(rate: float | None, fake_time: FakeTime) -> None:
+    stop = threading.Event()
+    original = FakeProducer.produce
+
+    def stopping_produce(self: FakeProducer, *args: Any, **kwargs: Any) -> None:
+        original(self, *args, **kwargs)
+        if len(FakeProducer.sent) == 2:
+            stop.set()
+
+    FakeProducer.produce = stopping_produce  # type: ignore[method-assign]
+    try:
+        kafka_io.produce(
+            _records(), "b", rate=rate, stop=stop, clock=fake_time.monotonic, sleep=fake_time.sleep
+        )
+    finally:
+        FakeProducer.produce = original  # type: ignore[method-assign]
+    assert len(FakeProducer.sent) == 2
+
+
+def test_a_stop_event_that_is_never_set_changes_nothing(fake_time: FakeTime) -> None:
+    kafka_io.produce(_records(), "b", stop=threading.Event(), clock=fake_time.monotonic)
+    assert len(FakeProducer.sent) == 5

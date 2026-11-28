@@ -1,4 +1,6 @@
 import itertools
+import threading
+from collections.abc import Callable
 from typing import Literal
 
 import pytest
@@ -206,7 +208,7 @@ def test_the_wait_for_outputs_resends_after_a_restore_the_harness_did_not_cause(
     assert sent == ["beats"]
 
 
-def test_a_run_hands_its_produce_rate_on_and_defaults_to_all_at_once(
+def test_a_run_hands_its_produce_rate_on_and_defaults_to_the_paced_replay_rate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[object] = []
@@ -219,7 +221,9 @@ def test_a_run_hands_its_produce_rate_on_and_defaults_to_all_at_once(
     )
     scenario_run.run_scenario(1)
     scenario_run.run_scenario(1, produce_rate=75.0)
-    assert seen == [None, 75.0]
+    scenario_run.run_scenario(1, produce_rate=None)
+    assert scenario_run.REPLAY_RATE == 30.0
+    assert seen == [scenario_run.REPLAY_RATE, 75.0, None]
 
 
 def test_the_scenario_is_produced_at_the_rate_it_was_given(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -234,10 +238,159 @@ def test_the_scenario_is_produced_at_the_rate_it_was_given(monkeypatch: pytest.M
 
     monkeypatch.setattr(scenario_run.job_control, "wait_running", lambda *_a, **_k: None)
     monkeypatch.setattr(scenario_run, "produce", fake_produce)
+    monkeypatch.setattr(scenario_run, "_kill_phase", lambda *_a, **_k: [])
     rest = FlinkRest("http://127.0.0.1:9")
     with pytest.raises(Stop):
         scenario_run._run_submitted(
             "job", rest, "b", 1, 0, 60, 0.0, ScenarioSpec(1, accounts=3, duration_ms=60_000),
             produce_rate=42.0,
         )  # fmt: skip
-    assert seen == [{"rate": 42.0}]
+    assert [kwargs["rate"] for kwargs in seen] == [42.0]
+
+
+class Stages:
+    """Stubs for everything _run_submitted does besides producing and killing."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.events: list[str] = []
+        self.produce_done = threading.Event()
+        self.release = threading.Event()
+        self.stop_seen = False
+        self.produce_error: Exception | None = None
+        self.kill_ready: list[bool] = []
+        self.wait_ready: list[bool] = []
+        self.kill_error: Exception | None = None
+        self.kill_deadlines: list[float] = []
+        self.producing_at_kill = False
+        records = [ProducedRecord(0, 0, 5, BEAT)] * 90
+        empty = Outputs((), (), (), ())
+        monkeypatch.setattr(scenario_run.job_control, "wait_running", lambda *_a, **_k: None)
+        monkeypatch.setattr(scenario_run, "generate", lambda *_a, **_k: records)
+        monkeypatch.setattr(scenario_run, "run", lambda *_a, **_k: empty)
+        monkeypatch.setattr(scenario_run, "_read", lambda *_a, **_k: empty)
+        monkeypatch.setattr(scenario_run, "_restored", lambda *_a, **_k: 0)
+        monkeypatch.setattr(scenario_run, "uncommitted_duplicates", lambda *_a, **_k: 0)
+        monkeypatch.setattr(scenario_run, "produce", self.produce)
+        monkeypatch.setattr(scenario_run, "_kill_phase", self.kill_phase)
+        monkeypatch.setattr(scenario_run, "_wait_for_outputs", self.wait)
+
+    def produce(self, _records: object, _bootstrap: str, **kwargs: object) -> None:
+        stop = kwargs["stop"]
+        assert isinstance(stop, threading.Event)
+        self.events.append("produce")
+        # Keep producing until the kill phase finishes or the run asks for a stop (5 s at most).
+        for _ in range(500):
+            if self.release.is_set() or stop.is_set():
+                break
+            stop.wait(0.01)
+        self.stop_seen = stop.is_set()
+        self.produce_done.set()
+        if self.produce_error is not None:
+            raise self.produce_error
+
+    def kill_phase(self, *args: object, **kwargs: object) -> list[int]:
+        self.events.append("kill")
+        self.producing_at_kill = not self.produce_done.is_set()
+        self.kill_deadlines.append(float(str(args[7])))
+        ready = kwargs["ready"]
+        assert callable(ready)
+        self.kill_ready.append(bool(ready()))
+        if self.kill_error is not None:
+            raise self.kill_error
+        self.release.set()
+        assert self.produce_done.wait(5)
+        self.kill_ready.append(bool(ready()))
+        return []
+
+    def wait(self, *_args: object, **kwargs: object) -> str:
+        ready = kwargs["ready"]
+        assert callable(ready)
+        self.wait_ready.append(bool(ready()))
+        return ""
+
+    def run(self, rate: float | None = 30.0, timeout_s: int = 600) -> scenario_run.RunResult:
+        rest = FlinkRest("http://127.0.0.1:9")
+        return scenario_run._run_submitted(
+            "job", rest, "b", 1, 1, timeout_s, 0.0, produce_rate=rate
+        )
+
+
+def test_production_and_the_kill_phase_overlap(monkeypatch: pytest.MonkeyPatch) -> None:
+    stages = Stages(monkeypatch)
+    stages.run()
+    assert stages.producing_at_kill  # the kill phase started before production returned
+    assert stages.produce_done.is_set()  # and production was joined before the run went on
+
+
+def test_the_resender_is_gated_until_production_has_finished(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stages = Stages(monkeypatch)
+    stages.run()
+    assert stages.kill_ready == [False, True]  # not while the producer runs, then yes
+    assert stages.wait_ready == [True]  # the wait starts after the join
+
+
+def test_a_kill_phase_that_raises_stops_and_joins_the_producer_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stages = Stages(monkeypatch)
+    stages.kill_error = RuntimeError("kill failed")
+    with pytest.raises(RuntimeError, match="kill failed"):
+        stages.run()
+    assert stages.stop_seen
+    assert stages.produce_done.is_set()  # the worker had finished before the error propagated
+    assert stages.wait_ready == []
+
+
+def test_a_producer_that_fails_is_reported_after_the_join(monkeypatch: pytest.MonkeyPatch) -> None:
+    stages = Stages(monkeypatch)
+    stages.produce_error = OSError("broker gone")
+    with pytest.raises(OSError, match="broker gone"):
+        stages.run()
+    assert stages.wait_ready == []
+
+
+def test_the_kill_phase_budget_includes_the_time_production_takes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stages = Stages(monkeypatch)
+    stages.run(rate=30.0, timeout_s=600)  # 90 records at 30 per second: 3 s
+    stages.run(rate=None, timeout_s=600)
+    assert stages.kill_deadlines == [603.0, 600.0]
+
+
+def test_the_kill_phase_does_not_poll_the_resender_until_it_is_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    polls: list[str] = []
+    resender = crash.RestoreResender(lambda: 1, lambda: polls.append("beats"))
+    records = [ProducedRecord(0, 0, 5, BEAT)]
+    rest = FlinkRest("http://127.0.0.1:9")
+    ready = [False]
+    monkeypatch.setattr(scenario_run, "time", Clock())
+
+    def kill_at_points(*_a: object, sleep: Callable[[float], None], **_k: object) -> list[int]:
+        sleep(1.0)
+        assert polls == []  # production still running
+        ready[0] = True
+        sleep(1.0)
+        return []
+
+    monkeypatch.setattr(crash, "kill_at_points", kill_at_points)
+    scenario_run._kill_phase(
+        "job", rest, "b", 1, 1, records, 100, 60, resender, ready=lambda: ready[0]
+    )
+    assert polls == ["beats"]
+
+
+def test_the_wait_for_outputs_does_not_poll_the_resender_until_it_is_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_reads(monkeypatch, [(0, 0, 0, 0), (5, 5, 1, 1), (10, 9, 2, 2)])
+    sent: list[str] = []
+    resender = crash.RestoreResender(lambda: 1, lambda: sent.append("beats"))
+    scenario_run._wait_for_outputs(
+        "b", (10, 9, 2, 2), 600, lambda: "wm", resender, ready=lambda: False
+    )
+    assert sent == []

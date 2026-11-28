@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from weir.harness import job_control
 from weir.harness.flink_rest import FlinkRest
+from weir.harness.scenario_run import REPLAY_RATE
 from weir.harness.topics import TOPICS, reset_topics
 
 if TYPE_CHECKING:
@@ -86,6 +87,7 @@ def _run(args: argparse.Namespace) -> int:
         env=dict(item.split("=", 1) for item in args.env),
         kills=args.kills,
         timeout_s=timeout_s,
+        produce_rate=args.rate,
     )
     for topic, (want, got) in result.report.per_topic.items():
         print(f"{topic}: expected {want}, committed {got}")
@@ -408,6 +410,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="SECONDS",
         help="budget for each wait of the run (default: 1200 plus 120 per kill)",
+    )
+    run.add_argument(
+        "--rate",
+        type=float,
+        default=REPLAY_RATE,
+        metavar="RECORDS_PER_SECOND",
+        help=(
+            "replay the scenario at this rate (default: the live-like "
+            f"{REPLAY_RATE:g} records per second); the results do not depend on it"
+        ),
     )
     run.set_defaults(handler=_run)
 

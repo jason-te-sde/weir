@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -22,6 +23,10 @@ STABLE_FOR_S = 10
 # checkpoint has taken 79 s (docs/design/0010), so a stall is declared well after that.
 STALL_AFTER_S = 180
 POLL_S = 2
+# Seeded scenarios are replayed at the pace of live arrivals, in arrival order. All at once, the
+# Kafka source reads the partitions so unevenly that timers fire in bursts a checkpoint barrier
+# cannot overtake (docs/design/0012-paced-replays.md).
+REPLAY_RATE = 30.0  # records per second
 
 
 @dataclass
@@ -59,6 +64,7 @@ def _wait_for_outputs(
     timeout_s: int,
     stall: Callable[[], str],
     resender: crash.RestoreResender | None = None,
+    ready: Callable[[], bool] = lambda: True,
 ) -> str:
     """Wait until the committed outputs settle; return "" or, if they stopped short, why.
 
@@ -66,14 +72,14 @@ def _wait_for_outputs(
     STABLE_FOR_S, or when nothing changed for STALL_AFTER_S. A run that stops short is still
     compared: a job with a flaw may commit fewer records on a topic than the reference does.
     `resender` is polled every round, so a restore the job caused itself is followed by the final
-    heartbeats like one the harness caused.
+    heartbeats like one the harness caused, but only once `ready()` says so (production is over).
     """
     deadline = time.monotonic() + timeout_s
     last = _counts(_read(bootstrap, "read_committed"))
     changed_at = stable_since = time.monotonic()
     while True:
         time.sleep(POLL_S)
-        if resender is not None:
+        if resender is not None and ready():
             resender.poll()
         now = time.monotonic()
         counts = _counts(_read(bootstrap, "read_committed"))
@@ -128,13 +134,16 @@ def run_scenario(
     kills: int = 0,
     timeout_s: int = 1200,
     spec: ScenarioSpec | None = None,
-    produce_rate: float | None = None,
+    produce_rate: float | None = REPLAY_RATE,
 ) -> RunResult:
     """Run one seeded scenario through the Flink job and compare it with the reference.
 
     `spec` replaces the default scenario of the seed (the quickstart demo runs a smaller one).
-    `produce_rate` (records per second) paces the replay in arrival order; the default sends it
-    all at once. Pacing cannot change the results: a record's timestamp is its arrival time.
+    `produce_rate` (records per second) paces the replay in arrival order, at the live-like
+    REPLAY_RATE by default; None sends it all at once. Pacing cannot change the results: a
+    record's timestamp is its arrival time. The replay runs while the kills happen, and
+    `timeout_s` counts from its end: each wait gets `timeout_s`, and the kill phase also gets the
+    time the paced replay takes.
     """
     started = time.monotonic()
     bootstrap = os.environ.get("WEIR_BOOTSTRAP", "127.0.0.1:19092")
@@ -174,12 +183,15 @@ def _kill_phase(
     kills: int,
     records: Sequence[ProducedRecord],
     total: int,
-    timeout_s: int,
+    timeout_s: float,
     resender: crash.RestoreResender,
+    ready: Callable[[], bool] = lambda: True,
 ) -> list[int]:
     """Kill the TaskManager at `kills` seeded points of `total` committed decisions.
 
-    The final heartbeats that follow each restore are sent by `resender`, polled while this waits.
+    The final heartbeats that follow each restore are sent by `resender`, polled while this waits
+    but only once `ready()` is true: sent while the scenario is still being produced, they would
+    push a partition's watermark past records that have not arrived yet.
     """
     if kills == 0:
         return []
@@ -189,7 +201,8 @@ def _kill_phase(
 
     def sleep(seconds: float) -> None:
         time.sleep(seconds)
-        resender.poll()
+        if ready():
+            resender.poll()
 
     return crash.kill_at_points(
         crash.kill_points(seed, kills, total),
@@ -219,15 +232,46 @@ def _run_submitted(
     cfg = cfg or Config(settle_window_ms=SETTLE_WINDOW_MS)
     records = generate(spec or ScenarioSpec(seed), cfg)
     expected = run(records, cfg)
-    produce(records, bootstrap, rate=produce_rate)
 
     resender = crash.RestoreResender(
         lambda: _restored(rest, job_id),
         lambda: produce(crash.repeat_final_heartbeats(records), bootstrap),
     )
-    killed_at = _kill_phase(
-        job_id, rest, bootstrap, seed, kills, records, len(expected.decisions), timeout_s, resender
-    )
+    # The replay runs while the kills happen, as production traffic would. `timeout_s` counts from
+    # its end, so the kill phase, which starts with it, gets the time it takes on top.
+    stop = threading.Event()
+    failure: list[BaseException] = []
+
+    def produce_all() -> None:
+        try:
+            produce(records, bootstrap, rate=produce_rate, stop=stop)
+        except BaseException as error:  # re-raised by the caller after the join
+            failure.append(error)
+
+    worker = threading.Thread(target=produce_all, name="weir-produce", daemon=True)
+    worker.start()
+    kill_deadline_s = timeout_s + (len(records) / produce_rate if produce_rate else 0)
+    try:
+        killed_at = _kill_phase(
+            job_id,
+            rest,
+            bootstrap,
+            seed,
+            kills,
+            records,
+            len(expected.decisions),
+            kill_deadline_s,
+            resender,
+            ready=lambda: not worker.is_alive(),
+        )
+    except BaseException:
+        # A run that fails must not leave a producer writing into the next run's topics.
+        stop.set()
+        worker.join()
+        raise
+    worker.join()
+    if failure:
+        raise failure[0]
 
     def stall() -> str:
         try:
@@ -235,7 +279,9 @@ def _run_submitted(
         except (LookupError, OSError) as error:
             return f"unavailable ({error})"
 
-    stalled = _wait_for_outputs(bootstrap, _counts(expected), timeout_s, stall, resender)
+    stalled = _wait_for_outputs(
+        bootstrap, _counts(expected), timeout_s, stall, resender, ready=lambda: True
+    )
 
     committed = _read(bootstrap, "read_committed")
     behind = _behind_watermark(committed.late)
