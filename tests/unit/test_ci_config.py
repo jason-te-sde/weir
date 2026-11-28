@@ -38,16 +38,79 @@ def test_the_weekly_soak_runs_ten_kills_with_a_budget_of_its_own() -> None:
     assert job["timeout-minutes"] >= 2 * 3000 // 60 + 30
 
 
-@pytest.mark.parametrize("name", ["integration", "flaws"])
-def test_the_jobs_with_a_prebuilt_image_have_room_and_do_not_rebuild_it(name: str) -> None:
+@pytest.mark.parametrize(("name", "minutes"), [("integration", 90), ("flaws", 150)])
+def test_the_jobs_with_a_prebuilt_image_have_room_and_do_not_rebuild_it(
+    name: str, minutes: int
+) -> None:
     job = _load(ROOT / ".github" / "workflows" / "ci.yml")["jobs"][name]
-    assert job["timeout-minutes"] == 150
+    assert job["timeout-minutes"] == minutes
     up = [c for c in _run_commands(job) if c.startswith("docker compose up")]
     assert up == ["docker compose up -d --wait"]
     build = next(s for s in job["steps"] if "build-push-action" in s.get("uses", ""))
     compose = _load(ROOT / "compose.yaml")
     assert build["with"]["tags"] == compose["services"]["jobmanager"]["image"]
     assert build["with"]["tags"] == compose["services"]["taskmanager"]["image"]
+
+
+def _integration_legs() -> dict[str, str]:
+    job = _load(ROOT / ".github" / "workflows" / "ci.yml")["jobs"]["integration"]
+    assert job["strategy"]["fail-fast"] is False
+    legs = {leg["leg"]: str(leg["tests"]) for leg in job["strategy"]["matrix"]["include"]}
+    assert len(legs) == len(job["strategy"]["matrix"]["include"])
+    return legs
+
+
+def test_the_integration_job_runs_in_parallel_legs_that_each_have_a_scenario_to_replay() -> None:
+    legs = _integration_legs()
+    assert set(legs) == {"three-kills", "seed-1", "seed-2", "stream-vs-batch", "rest"}
+    assert legs["three-kills"] == "tests/integration/test_crash.py"
+    assert (
+        legs["seed-1"]
+        == "tests/integration/test_flink_vs_reference.py::test_seed_matches_reference[1]"
+    )
+    assert (
+        legs["seed-2"]
+        == "tests/integration/test_flink_vs_reference.py::test_seed_matches_reference[2]"
+    )
+    assert legs["stream-vs-batch"] == "tests/integration/test_stream_vs_batch.py"
+
+
+def test_the_rest_leg_runs_everything_the_other_legs_do_not() -> None:
+    legs = _integration_legs()
+    ignored = {
+        part.removeprefix("--ignore=")
+        for part in legs["rest"].split()
+        if part.startswith("--ignore=")
+    }
+    assert legs["rest"].split()[0] == "tests/integration"
+    on_their_own = {
+        "tests/integration/test_crash.py",
+        "tests/integration/test_flink_vs_reference.py",
+        "tests/integration/test_stream_vs_batch.py",
+    }
+    assert ignored == on_their_own
+    for path in on_their_own:
+        assert (ROOT / path).is_file(), path
+    # Each file left out of `rest` is run by a leg that names it.
+    for path in on_their_own:
+        assert any(tests.startswith(path) for leg, tests in legs.items() if leg != "rest"), path
+
+
+def test_only_the_rest_leg_exports_the_image_cache_and_only_one_leg_builds_the_tools_image() -> (
+    None
+):
+    job = _load(ROOT / ".github" / "workflows" / "ci.yml")["jobs"]["integration"]
+    build = next(s for s in job["steps"] if "build-push-action" in s.get("uses", ""))
+    assert build["with"]["cache-from"] == "type=gha"
+    assert build["with"]["cache-to"] == "${{ matrix.leg == 'rest' && 'type=gha,mode=max' || '' }}"
+    tools = [
+        s
+        for s in job["steps"]
+        if "tools" in str(s.get("run", "")) and " down " not in str(s.get("run", ""))
+    ]
+    assert tools, "no step uses the tools image"
+    for step in tools:
+        assert step["if"] == "matrix.leg == 'stream-vs-batch'", step
 
 
 def test_the_clean_clone_job_builds_as_the_quickstart_does() -> None:
