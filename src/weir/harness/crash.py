@@ -87,8 +87,9 @@ class RestoreResender:
     `restored` is the job's count of restores from a checkpoint. A restore the harness caused (it
     killed the TaskManager) and one the job caused itself (a checkpoint that expired under load)
     leave the same gap, so this is the one place that closes it: `poll` sends the final
-    heartbeats when the count has grown since the last poll. A reply that fails is skipped; the
-    next poll sees the same count.
+    heartbeats when the count has grown since the last poll. A reply that fails or is not what the
+    REST API documents is skipped, and so is a poll whose `send` raises (the error propagates): the
+    count is recorded only after `send` succeeds, so the next poll sends again.
     """
 
     def __init__(self, restored: Callable[[], int], send: Callable[[], None]) -> None:
@@ -100,12 +101,12 @@ class RestoreResender:
         """Send if the job restored since the last poll; return whether it did."""
         try:
             count = self._restored()
-        except (LookupError, OSError):
+        except (LookupError, OSError, ValueError, TypeError):
             return False
         if count <= self._seen:
             return False
-        self._seen = count
         self._send()
+        self._seen = count
         return True
 
 

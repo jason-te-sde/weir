@@ -76,6 +76,11 @@ One watcher (`RestoreResender`) owns this and is polled while the harness waits 
 for the outputs. A heartbeat produces no output and comes after the original final heartbeat, so it
 cannot move a watermark back, and it cannot change any output. A run without restores sends none.
 
+`restored` counts only restores from a checkpoint. A restart before the first checkpoint completes
+re-reads from the start, including the original final heartbeat, so it needs no re-send. The
+watcher starts after the scenario is produced, so a restore during production is seen on the first
+poll after it and gets one extra, harmless re-send.
+
 ### Pacing
 
 The integration tests produce the whole scenario at once, on a machine sized for it. The quickstart
@@ -86,9 +91,11 @@ checkpoint outlasted the 120 s checkpoint timeout and the job restarted from the
 (tolerable failed checkpoints is 0). Pacing cannot change the results: a record's Kafka timestamp
 is its arrival time, not the time it was sent, and per-partition order is kept. The comparison with
 the reference is the proof, and the demo runs it. With the TaskManager limited to 0.8 CPU, where
-the unpaced demo reproduced that failure, the paced demo matches the reference with no expired
-checkpoint (the longest checkpoint took 20 s); at 0.6 CPU it also matches, with a longest checkpoint
-of 106 s. The paced demo takes about twelve minutes on any machine.
+the unpaced demo reproduced that failure, the paced demo matched the reference with no expired
+checkpoint (the longest checkpoint took 20 s); at 0.6 CPU it also matched, with a longest
+checkpoint of 106 s of the 120 s timeout. Each was one run on one Docker VM, and the paced demo
+took about twelve minutes there, unlimited and limited. A slower machine may take longer; the
+`clean-clone` CI job is the check on a runner.
 
 ## What the tests do not cover
 

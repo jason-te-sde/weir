@@ -74,7 +74,8 @@ def test_uncommitted_duplicates_are_repeated_decisions_in_an_uncommitted_read(
 
 
 def test_a_run_without_kills_needs_no_final_heartbeats() -> None:
-    # Restart heartbeats are only for runs that kill; a scenario need not end in heartbeats.
+    # Only a run that kills validates up front that every partition ends in a heartbeat; without
+    # kills the check waits for the first restore.
     records = [ProducedRecord(0, 0, 5, canonical({"type": "auth"}))]
     rest = FlinkRest("http://127.0.0.1:9")
     resender = crash.RestoreResender(lambda: 0, lambda: None)

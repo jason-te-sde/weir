@@ -1,5 +1,6 @@
 import subprocess
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 
@@ -240,12 +241,12 @@ def test_a_taskmanager_that_never_registers_is_reported() -> None:
 class Restores:
     """A job whose count of restores from a checkpoint is scripted, one value per poll."""
 
-    def __init__(self, counts: list[int | OSError]) -> None:
+    def __init__(self, counts: list[Any]) -> None:
         self.counts = counts
 
     def __call__(self) -> int:
         count = self.counts.pop(0) if len(self.counts) > 1 else self.counts[0]
-        if isinstance(count, OSError):
+        if isinstance(count, Exception):
             raise count
         return count
 
@@ -278,3 +279,29 @@ def test_a_reply_that_fails_is_skipped_and_the_restore_is_still_caught() -> None
     resender = crash.RestoreResender(Restores(counts), lambda: sent.append("beats"))
     assert [resender.poll() for _ in range(3)] == [False, False, True]
     assert sent == ["beats"]
+
+
+@pytest.mark.parametrize(
+    "bad", [ValueError("not json"), TypeError("restored is null"), LookupError("no counts")]
+)
+def test_an_odd_rest_reply_is_skipped_like_a_failed_one(bad: Exception) -> None:
+    sent: list[str] = []
+    resender = crash.RestoreResender(Restores([bad, 1]), lambda: sent.append("beats"))
+    assert [resender.poll(), resender.poll()] == [False, True]
+    assert sent == ["beats"]
+
+
+def test_a_send_that_fails_is_retried_on_the_next_poll() -> None:
+    attempts: list[str] = []
+
+    def send() -> None:
+        attempts.append("try")
+        if len(attempts) == 1:
+            raise TimeoutError("not delivered")
+
+    resender = crash.RestoreResender(Restores([1]), send)
+    with pytest.raises(TimeoutError):
+        resender.poll()
+    assert resender.poll() is True
+    assert resender.poll() is False
+    assert attempts == ["try", "try"]

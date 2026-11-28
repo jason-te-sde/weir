@@ -33,13 +33,17 @@ class FakeProducer:
     """Records what produce() sends, with the clock reading at each send."""
 
     sent: list[tuple[int, int]] = []
+    stamps: list[tuple[int, int]] = []  # (partition, timestamp)
     now: Callable[[], float] = lambda: 0.0  # noqa: E731
 
     def __init__(self, _config: dict[str, Any]) -> None:
         pass
 
-    def produce(self, _topic: str, *, value: bytes, partition: int, **_k: Any) -> None:
+    def produce(
+        self, _topic: str, *, value: bytes, partition: int, timestamp: int, **_k: Any
+    ) -> None:
         FakeProducer.sent.append((partition, len(value)))
+        FakeProducer.stamps.append((partition, timestamp))
         FakeProducer.times.append(FakeProducer.now())
 
     times: list[float] = []
@@ -68,6 +72,7 @@ class FakeTime:
 def fake_time(monkeypatch: pytest.MonkeyPatch) -> FakeTime:
     fake = FakeTime()
     FakeProducer.sent, FakeProducer.times, FakeProducer.now = [], [], fake.monotonic
+    FakeProducer.stamps = []
     monkeypatch.setattr(kafka_io, "Producer", FakeProducer)
     return fake
 
@@ -122,3 +127,22 @@ def test_a_rate_that_is_not_positive_is_refused_before_anything_is_sent(
     with pytest.raises(ValueError, match="rate"):
         kafka_io.produce(_records(), "b", rate=rate, clock=fake_time.monotonic)
     assert FakeProducer.sent == []
+
+
+@pytest.mark.parametrize("rate", [None, 10])
+def test_the_kafka_timestamp_is_the_arrival_time_with_or_without_a_rate(
+    rate: float | None, fake_time: FakeTime
+) -> None:
+    records = _records()
+    kafka_io.produce(records, "b", rate=rate, clock=fake_time.monotonic, sleep=fake_time.sleep)
+    assert sorted(FakeProducer.stamps) == sorted((r.partition, r.arrival_time) for r in records)
+
+
+def test_equal_arrival_times_across_partitions_keep_the_given_order(fake_time: FakeTime) -> None:
+    records = [
+        ProducedRecord(1, 0, 1_000, b"x"),
+        ProducedRecord(0, 0, 1_000, b"yy"),
+        ProducedRecord(2, 0, 1_000, b"zzz"),
+    ]
+    kafka_io.produce(records, "b", rate=10, clock=fake_time.monotonic, sleep=fake_time.sleep)
+    assert [p for p, _s in FakeProducer.sent] == [1, 0, 2]

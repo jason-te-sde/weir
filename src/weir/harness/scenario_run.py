@@ -183,7 +183,9 @@ def _kill_phase(
     """
     if kills == 0:
         return []
-    crash.repeat_final_heartbeats(records)  # refuse a scenario that does not end in heartbeats
+    # A run that kills needs final heartbeats, so refuse a scenario without them up front. A run
+    # without kills only finds out at its first restore, when the resender's send raises.
+    crash.repeat_final_heartbeats(records)
 
     def sleep(seconds: float) -> None:
         time.sleep(seconds)

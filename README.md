@@ -35,8 +35,8 @@ docker compose run --rm tools weir demo
 The first command builds the images and starts Kafka, a Flink JobManager and TaskManager, and a
 local SNS/SQS simulator (moto). The second replays a small seeded scenario (100 accounts spread
 over 30 minutes, with duplicates, late events, bad records and a few scripted edge cases) through the running job and
-prints what came out. The run takes about twelve minutes: the scenario is replayed at 30 records per second, a pace that
-a small machine can keep up with. It ends like this (seed 7, so the counts are
+prints what came out. The scenario is replayed at 30 records per second, so the run takes about twelve minutes (measured
+on one Docker VM, with the TaskManager unlimited and limited to 0.8 and 0.6 CPU). It ends like this (seed 7, so the counts are
 the same on every run):
 
 ```text
