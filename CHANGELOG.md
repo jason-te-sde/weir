@@ -29,7 +29,20 @@ First release.
 - Benchmarks for throughput, end-to-end latency (committed and uncommitted), checkpoint cost and
   recovery time, with the protocol fixed before measuring (`docs/benchmarks.md`).
 - `weir demo`, the quickstart: a small scenario through the running stack, summarised.
-- Documentation: architecture, semantics, operations, testing, benchmarks, lessons, and eleven
+- Documentation: architecture, semantics, operations, testing, benchmarks, lessons, and twelve
   design records.
 - CI: lint, unit tests on Python 3.12 and 3.13, integration, a matrix of injected flaws, a
   clean-clone run of the quickstart, and a weekly ten-kill soak workflow.
+
+### Fixed
+
+- Seeded scenario replays (`weir run`, the integration and flaw tests) are produced at 30 records
+  per second in arrival order, while the kills happen, instead of all at once; `weir run --rate`
+  sets the rate. The final-heartbeat re-send starts once production has ended, and a failing run
+  stops its producer before the error propagates. The results do not depend on the rate.
+- The TaskManager service restarts when it exits with an error, such as the Beam reference-count
+  exit during a failover cancel.
+- The read_uncommitted end check of the harness reads on when a partition's end event comes below
+  the high watermark fetched afterwards, and accepts a trailing gap of control records after one
+  recheck, instead of raising.
+- The CI `integration` job runs as parallel legs.

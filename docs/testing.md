@@ -78,23 +78,42 @@ cannot move a watermark back, and it cannot change any output. A run without res
 
 `restored` counts only restores from a checkpoint. A restart before the first checkpoint completes
 re-reads from the start, including the original final heartbeat, so it needs no re-send. The
-watcher starts after the scenario is produced, so a restore during production is seen on the first
-poll after it and gets one extra, harmless re-send.
+watcher is polled only after production has ended (see Pacing), so a restore during production is
+seen on the first poll after it and gets one extra, harmless re-send.
 
 ### Pacing
 
-The integration tests produce the whole scenario at once, on a machine sized for it. The quickstart
-demo runs on a reader's machine, which may be much smaller, so `weir demo` produces its scenario
-in arrival order at 30 records per second (`DEMO_PRODUCE_RATE`; `run_scenario(produce_rate=...)`,
-`produce(rate=...)`). Left to arrive all at once, a 4-vCPU CI runner fell behind, an aligned
-checkpoint outlasted the 120 s checkpoint timeout and the job restarted from the previous one
-(tolerable failed checkpoints is 0). Pacing cannot change the results: a record's Kafka timestamp
-is its arrival time, not the time it was sent, and per-partition order is kept. The comparison with
-the reference is the proof, and the demo runs it. With the TaskManager limited to 0.8 CPU, where
-the unpaced demo reproduced that failure, the paced demo matched the reference with no expired
-checkpoint (the longest checkpoint took 20 s); at 0.6 CPU it also matched, with a longest
-checkpoint of 106 s of the 120 s timeout. Each was one run on one Docker VM, and the paced demo
-took about twelve minutes there, unlimited and limited. A slower machine may take longer; the
+Every seeded replay is paced, not only the quickstart demo's: `run_scenario` produces the scenario
+in arrival order at 30 records per second (`REPLAY_RATE`; `weir run --rate` changes it, and
+`produce_rate=None` sends it all at once, which the unit tests use). Left to arrive all at once,
+the Kafka source reads the four partitions unevenly; the combined watermark follows the slowest, the
+operators buffer the others' events, and each watermark advance fires a burst of timers that a
+checkpoint barrier cannot overtake. Checkpoints outlasted the 120 s timeout on the 4-vCPU CI runner
+and the job restarted from the previous one (tolerable failed checkpoints is 0), and the restore
+made the burst larger
+([ADR 0012](design/0012-paced-replays.md), [lessons](lessons.md)). Pacing cannot change the
+results: a record's Kafka timestamp is its arrival time, not the time it was sent, and
+per-partition order is kept. The comparison with the reference is the proof, and every test runs it.
+
+Production runs in a worker thread beside the kill phase, so kills land while records still
+arrive. The final-heartbeat re-send is gated: it is polled only once production has finished,
+because a heartbeat sent earlier would move a partition's watermark past records not yet produced.
+`timeout_s` counts from the end of production, and the kill phase's deadline adds the time the
+replay takes. A failing run stops and joins the producer before the error propagates.
+
+A 48,000-record scenario takes about 27 minutes to replay at that rate (arithmetic: 49,000 records
+at 30 per second, not a measurement). CI therefore runs the `integration` job as a matrix of
+parallel legs, each with a 90-minute limit: `three-kills` (`test_crash.py`), `seed-1` and `seed-2`
+(one parametrized case each of `test_flink_vs_reference.py`), `stream-vs-batch` (the PySpark tests
+in the tools image and `test_stream_vs_batch.py`) and `rest` (every other file under
+`tests/integration`). Only `rest` exports the image cache. Each `flaws` leg is one paced run, with
+kills for `at_least_once_sink`, and keeps its own 150-minute limit.
+
+The quickstart demo was measured on a reader's-size machine: with the TaskManager limited to 0.8
+CPU, where the unpaced demo reproduced the failure above, the paced demo matched the reference with
+no expired checkpoint (the longest checkpoint took 20 s); at 0.6 CPU it also matched, with a
+longest checkpoint of 106 s of the 120 s timeout. Each was one run on one Docker VM, and the paced
+demo took about twelve minutes there, unlimited and limited. A slower machine may take longer; the
 `clean-clone` CI job is the check on a runner.
 
 ## What the tests do not cover
@@ -136,7 +155,7 @@ took about twelve minutes there, unlimited and limited. A slower machine may tak
 
 ```
 scripts/preflight.sh                  # lint, types, version pins, unit tests (seconds)
-scripts/preflight.sh --integration    # also the stack, tests/spark and tests/integration (about 40 minutes)
+scripts/preflight.sh --integration    # also the stack, tests/spark and tests/integration (serial, so well over an hour)
 scripts/preflight.sh --flaws          # also the six flaw checks
 scripts/preflight.sh --clean-clone    # also a fresh clone running the quickstart
 scripts/preflight.sh --all            # everything CI runs

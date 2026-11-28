@@ -143,6 +143,25 @@ kills stay under its control. The harness also makes sure
 a TaskManager is registered before every scenario run and every benchmark run
 (`weir.harness.crash.ensure_taskmanager`), starting the container again if it is not running.
 
+### An all-at-once replay makes the Kafka source read the partitions unevenly, and the timers fire in bursts
+
+A 48,000-record scenario produced at once was read very unevenly by the four source subtasks:
+locally, with the TaskManager capped at 1 CPU, up to 50 percentage points of each partition read
+apart (for example 100, 86, 100 and 67 % at one moment). The combined watermark follows the slowest
+partition, so the account and reconciliation operators buffered the others' events, and every
+watermark advance fired a large batch of event-time timers inside `processWatermark`, which a
+checkpoint barrier cannot overtake. Checkpoints grew to 109 s locally and past the 120 s timeout on
+the 4-vCPU CI runner; with tolerable failures at 0 the job failed over, and since watermarks are not
+checkpointed the restore produced a larger burst still. Seeded replays are now paced at the
+arrival pattern the job is built for ([ADR 0012](design/0012-paced-replays.md)).
+
+### Watermark alignment does not bound the timer burst
+
+Aligning the source splits (maximum drift 120 s, update interval 1 s) was measured and did not help
+enough: the split watermarks were still 12,000 s of event time apart, the partitions read were
+89, 26, 26 and 39 % complete at one moment, and checkpoints still grew to 50 s. A lost alignment
+event after a killed TaskManager also forced extra failovers. The option is not used.
+
 ### A TaskManager that has run many jobs ran out of direct memory
 
 In the re-measurement of the benchmarks, the seventh job in a row on one TaskManager (a
