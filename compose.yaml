@@ -58,6 +58,9 @@ services:
   taskmanager:
     <<: *flink-common
     command: taskmanager
+    # Beam's reference-count exit during a failover cancel ends this process with code 1
+    # (docs/lessons.md); without a restart nothing starts it again.
+    restart: on-failure
     depends_on:
       jobmanager:
         condition: service_healthy

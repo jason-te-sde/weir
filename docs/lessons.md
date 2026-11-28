@@ -132,9 +132,16 @@ INFO  org.apache.flink.runtime.taskexecutor.TaskManagerRunner - Terminating Task
 
 So the shared Python resources of the operator are released twice while the task is being
 cancelled, and Flink treats an exception in a task's exception handler as fatal for the whole
-TaskManager. Why the count goes negative was not investigated. The harness therefore makes sure a TaskManager is registered before every scenario run
-and every benchmark run (`weir.harness.crash.ensure_taskmanager`), starting the container again if
-it exited. A real deployment would have its orchestrator restart the TaskManager.
+TaskManager. Why the count goes negative was not investigated.
+
+It happened again in CI, during a failover cancel of a three-kill run: the TaskManager exited with
+code 1, nothing restarted it (compose had no restart policy), and the job restarted every 2 s
+without finding a slot. The TaskManager service now has `restart: on-failure` in `compose.yaml`, so
+Docker starts it again after an exit with an error. Docker did not restart a TaskManager that
+`docker compose kill` had killed (checked once, five seconds after the kill), so the harness's own
+kills stay under its control. The harness also makes sure
+a TaskManager is registered before every scenario run and every benchmark run
+(`weir.harness.crash.ensure_taskmanager`), starting the container again if it is not running.
 
 ### A TaskManager that has run many jobs ran out of direct memory
 

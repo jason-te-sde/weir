@@ -78,3 +78,9 @@ def test_dependabot_reads_the_uv_lockfile_and_stays_monthly_and_grouped() -> Non
     for update in updates.values():
         assert update["schedule"]["interval"] == "monthly"
         assert update["groups"]
+
+
+def test_the_taskmanager_is_restarted_when_it_exits_with_an_error() -> None:
+    # Beam's reference-count error during a failover cancel ends the process with code 1.
+    taskmanager = _load(ROOT / "compose.yaml")["services"]["taskmanager"]
+    assert taskmanager["restart"] == "on-failure"
