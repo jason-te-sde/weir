@@ -143,12 +143,13 @@ def read_all(
                         finished.add(eof_partition)
                     continue
                 raise RuntimeError(f"reading {topic}: {error}")
+            # Any record from the partition, whatever its value, ends its recheck.
+            record_partition = message.partition()
+            if record_partition is not None:
+                rechecked.pop(record_partition, None)
             value = message.value()
             if value is not None:
                 values.append(value)
-                data_partition = message.partition()
-                if data_partition is not None:
-                    rechecked.pop(data_partition, None)
         return values
     finally:
         consumer.close()
@@ -157,13 +158,16 @@ def read_all(
 def _reached_end(consumer: Consumer, topic: str, partition: int, rechecked: dict[int, int]) -> bool:
     """Whether an EOF on a read_uncommitted partition is its end; if not, read on from `position`.
 
-    With read_uncommitted the stable offset is the high watermark, but an EOF can arrive below the
-    high watermark fetched just after it: a record appended in between, or a trailing control
-    record (a transaction marker) that no consumer returns. So an EOF at or past the high watermark
-    finishes the partition. An EOF below it seeks back to the position and keeps polling: a data
-    record that was appended is then read. A second EOF at the same position, with no data record
-    from the partition in between (`rechecked` holds the position of the first), means the gap
-    holds only control records, and finishes the partition.
+    With read_uncommitted the stable offset is the high watermark, so an EOF at or past the high
+    watermark fetched just after it ends the partition. An EOF below it means records or
+    transaction markers were appended after the EOF (librdkafka steps its position past a trailing
+    marker, so a marker that was already there leaves the position at the high watermark). The
+    partition is then sought back to its position and read on: a data record that was appended is
+    read, not dropped. A seek makes librdkafka fetch again and emit another EOF, and right after a
+    seek `position()` is OFFSET_INVALID (-1001) until a record is consumed. So the next EOF finds a
+    negative position, or the same position as `rechecked` holds, and ends the partition: that EOF
+    follows a re-fetch that delivered no data record from it. In practice the negative position is
+    what ends a rechecked partition. A data record from the partition clears its recheck state.
 
     (For read_committed EOF is the last stable offset, which may sit below the high watermark, and
     this check is not used.)

@@ -186,12 +186,15 @@ def _kill_phase(
     timeout_s: float,
     resender: crash.RestoreResender,
     ready: Callable[[], bool] = lambda: True,
+    check: Callable[[], None] = lambda: None,
 ) -> list[int]:
     """Kill the TaskManager at `kills` seeded points of `total` committed decisions.
 
     The final heartbeats that follow each restore are sent by `resender`, polled while this waits
     but only once `ready()` is true: sent while the scenario is still being produced, they would
-    push a partition's watermark past records that have not arrived yet.
+    push a partition's watermark past records that have not arrived yet. `check` is called on every
+    wait and raises if the producer has failed, so the failure surfaces at once and not at the
+    deadline.
     """
     if kills == 0:
         return []
@@ -201,6 +204,7 @@ def _kill_phase(
 
     def sleep(seconds: float) -> None:
         time.sleep(seconds)
+        check()
         if ready():
             resender.poll()
 
@@ -251,6 +255,11 @@ def _run_submitted(
     worker = threading.Thread(target=produce_all, name="weir-produce", daemon=True)
     worker.start()
     kill_deadline_s = timeout_s + (len(records) / produce_rate if produce_rate else 0)
+
+    def check_producer() -> None:
+        if failure:
+            raise failure[0]
+
     try:
         killed_at = _kill_phase(
             job_id,
@@ -263,15 +272,18 @@ def _run_submitted(
             kill_deadline_s,
             resender,
             ready=lambda: not worker.is_alive(),
+            check=check_producer,
         )
-    except BaseException:
-        # A run that fails must not leave a producer writing into the next run's topics.
+        worker.join()
+        check_producer()
+    except BaseException as error:
+        # A run that fails must not leave a producer writing into the next run's topics, and a
+        # producer that failed is the cause of whatever the kill phase reports after it.
         stop.set()
         worker.join()
+        if failure and error is not failure[0]:
+            raise error from failure[0]
         raise
-    worker.join()
-    if failure:
-        raise failure[0]
 
     def stall() -> str:
         try:

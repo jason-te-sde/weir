@@ -204,6 +204,8 @@ class FakeConsumer:
     position_offset = 0
     seeks: list[int] = []
     eofs = 0
+    invalid_after_seek = False  # position() is -1001 from a seek until a record is consumed
+    after_seek = False
     on_first_eof: Callable[[list[bytes | None]], None] | None = None
 
     def __init__(self, _config: dict[str, Any]) -> None:
@@ -229,6 +231,7 @@ class FakeConsumer:
                     continue
                 break
             FakeConsumer.position_offset += 1
+            FakeConsumer.after_seek = False
             return FakeMessage(0, value)
         FakeConsumer.eofs += 1
         if FakeConsumer.eofs == 1 and FakeConsumer.on_first_eof is not None:
@@ -239,10 +242,13 @@ class FakeConsumer:
         return 0, len(FakeConsumer.log)
 
     def position(self, partitions: list[Any]) -> list[Any]:
+        if FakeConsumer.invalid_after_seek and FakeConsumer.after_seek:
+            return [SimpleNamespace(offset=-1001)]
         return [SimpleNamespace(offset=FakeConsumer.position_offset)]
 
     def seek(self, tp: Any) -> None:
         FakeConsumer.seeks.append(tp.offset)
+        FakeConsumer.after_seek = True
         FakeConsumer.position_offset = tp.offset
 
     def close(self) -> None:
@@ -253,6 +259,7 @@ class FakeConsumer:
 def fake_consumer(monkeypatch: pytest.MonkeyPatch) -> type[FakeConsumer]:
     FakeConsumer.log, FakeConsumer.position_offset = [], 0
     FakeConsumer.seeks, FakeConsumer.eofs, FakeConsumer.on_first_eof = [], 0, None
+    FakeConsumer.invalid_after_seek = FakeConsumer.after_seek = False
     monkeypatch.setattr(kafka_io, "Consumer", FakeConsumer)
     return FakeConsumer
 
@@ -298,3 +305,44 @@ def test_a_committed_read_never_seeks(fake_consumer: type[FakeConsumer]) -> None
     fake_consumer.log = [b"a", None]
     assert kafka_io.read_all("b", "t", "read_committed") == [b"a"]
     assert fake_consumer.seeks == []
+
+
+def test_an_eof_after_a_seek_with_no_valid_position_finishes_the_partition(
+    fake_consumer: type[FakeConsumer],
+) -> None:
+    # librdkafka reports OFFSET_INVALID (-1001) as the position right after a seek, until a record
+    # is consumed. The EOF that follows the re-fetch delivered no data record, so it ends the read.
+    fake_consumer.invalid_after_seek = True
+    fake_consumer.log = [b"a", None]
+    assert kafka_io.read_all("b", "t", "read_uncommitted") == [b"a"]
+    assert fake_consumer.seeks == [1]
+    assert fake_consumer.eofs == 2
+
+
+def test_a_record_appended_after_a_seek_is_still_read_when_the_position_is_invalid(
+    fake_consumer: type[FakeConsumer],
+) -> None:
+    fake_consumer.invalid_after_seek = True
+    fake_consumer.log = [b"a", None]
+    fake_consumer.on_first_eof = lambda log: log.append(b"b")
+    assert kafka_io.read_all("b", "t", "read_uncommitted") == [b"a", b"b"]
+
+
+def _stub_consumer(positions: dict[int, int], high: int, seeks: list[tuple[int, int]]) -> Any:
+    return SimpleNamespace(
+        get_watermark_offsets=lambda _tp, timeout: (0, high),
+        position=lambda tps: [SimpleNamespace(offset=positions[tps[0].partition])],
+        seek=lambda tp: seeks.append((tp.partition, tp.offset)),
+    )
+
+
+def test_the_recheck_is_kept_per_partition() -> None:
+    seeks: list[tuple[int, int]] = []
+    consumer = _stub_consumer({0: 5, 1: 5}, 8, seeks)
+    rechecked: dict[int, int] = {}
+    assert not kafka_io._reached_end(consumer, "t", 0, rechecked)  # seeks partition 0
+    # Partition 1 stops at the same position: it is its first EOF there, so it is sought too.
+    assert not kafka_io._reached_end(consumer, "t", 1, rechecked)
+    assert seeks == [(0, 5), (1, 5)]
+    assert kafka_io._reached_end(consumer, "t", 0, rechecked)  # the second EOF at 5 finishes 0
+    assert rechecked == {0: 5, 1: 5}

@@ -260,6 +260,9 @@ class Stages:
         self.kill_ready: list[bool] = []
         self.wait_ready: list[bool] = []
         self.kill_error: Exception | None = None
+        self.kill_waits_for_producer_check = False
+        self.check_raised: BaseException | None = None
+        self.kills_arg = 1
         self.kill_deadlines: list[float] = []
         self.producing_at_kill = False
         records = [ProducedRecord(0, 0, 5, BEAT)] * 90
@@ -295,7 +298,22 @@ class Stages:
         ready = kwargs["ready"]
         assert callable(ready)
         self.kill_ready.append(bool(ready()))
+        if self.kill_waits_for_producer_check:
+            check = kwargs["check"]
+            assert callable(check)
+            self.release.set()  # the producer now fails
+            assert self.produce_done.wait(5)
+            for _ in range(500):  # the worker records its error just after it finishes
+                try:
+                    check()
+                except BaseException as error:
+                    self.check_raised = error
+                    raise
+                self.release.wait(0.01)
         if self.kill_error is not None:
+            if self.produce_error is not None:
+                self.release.set()  # let the producer fail before this phase does
+                self.produce_done.wait(5)
             raise self.kill_error
         self.release.set()
         assert self.produce_done.wait(5)
@@ -311,7 +329,7 @@ class Stages:
     def run(self, rate: float | None = 30.0, timeout_s: int = 600) -> scenario_run.RunResult:
         rest = FlinkRest("http://127.0.0.1:9")
         return scenario_run._run_submitted(
-            "job", rest, "b", 1, 1, timeout_s, 0.0, produce_rate=rate
+            "job", rest, "b", 1, self.kills_arg, timeout_s, 0.0, produce_rate=rate
         )
 
 
@@ -394,3 +412,60 @@ def test_the_wait_for_outputs_does_not_poll_the_resender_until_it_is_ready(
         "b", (10, 9, 2, 2), 600, lambda: "wm", resender, ready=lambda: False
     )
     assert sent == []
+
+
+def test_the_kill_phase_notices_a_producer_that_died_with_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stages = Stages(monkeypatch)
+    stages.produce_error = OSError("broker gone")
+    stages.kill_waits_for_producer_check = True
+    with pytest.raises(OSError, match="broker gone"):
+        stages.run()
+    assert stages.check_raised is not None  # raised from inside the kill phase, not after it
+
+
+def test_a_kill_phase_that_fails_alongside_the_producer_is_chained_from_its_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stages = Stages(monkeypatch)
+    stages.produce_error = OSError("broker gone")
+    stages.kill_error = TimeoutError("decisions not reached")
+    with pytest.raises(TimeoutError) as raised:
+        stages.run()
+    assert raised.value.__cause__ is stages.produce_error
+
+
+def test_a_producer_error_without_kills_is_re_raised(monkeypatch: pytest.MonkeyPatch) -> None:
+    stages = Stages(monkeypatch)
+    stages.produce_error = OSError("broker gone")
+    stages.kills_arg = 0
+    stages.release.set()  # a kill phase without kills returns at once
+    with pytest.raises(OSError, match="broker gone"):
+        stages.run()
+
+
+def test_the_kill_phase_sleep_raises_as_soon_as_the_producer_check_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resender = crash.RestoreResender(lambda: 0, lambda: None)
+    records = [ProducedRecord(0, 0, 5, BEAT)]
+    rest = FlinkRest("http://127.0.0.1:9")
+    clock = Clock()
+    monkeypatch.setattr(scenario_run, "time", clock)
+    dead = [False]
+
+    def check() -> None:
+        if dead[0]:
+            raise OSError("producer died")
+
+    def kill_at_points(*_a: object, sleep: Callable[[float], None], **_k: object) -> list[int]:
+        sleep(1.0)
+        dead[0] = True
+        sleep(1.0)
+        raise AssertionError("the kill phase went on waiting")
+
+    monkeypatch.setattr(crash, "kill_at_points", kill_at_points)
+    with pytest.raises(OSError, match="producer died"):
+        scenario_run._kill_phase("job", rest, "b", 1, 1, records, 100, 3000, resender, check=check)
+    assert clock.now == 2.0  # promptly, not at the deadline
