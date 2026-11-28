@@ -65,13 +65,30 @@ between a tenth and nine tenths of the expected number. When the committed count
 point the harness runs `docker kill` on the TaskManager, starts it again after 3 seconds, and waits
 until the job has restored from a checkpoint before arming the next point.
 
-**The harness sends the final heartbeats again after each restart.** Watermarks are not part of a
+**The harness sends the final heartbeats again after every restore.** Watermarks are not part of a
 checkpoint, and after a restore a source subtask whose partitions were already read to the end
 emits no watermark until it reads a new record. In production the next heartbeat provides one; a
-replayed scenario has no next heartbeat. So, when the run kills (`kills > 0`), the harness sends
-each partition's last record again, which is by construction a final heartbeat. A heartbeat produces
-no output and comes after the original final heartbeat, so it cannot move a watermark back, and it
-cannot change any output. A scenario without kills does not do this.
+replayed scenario has no next heartbeat. So whenever the job's count of restores from a checkpoint
+(`counts.restored` in the Flink REST API) grows, whatever caused the restore, the harness sends each
+partition's last record again, which is by construction a final heartbeat. That covers the kills
+above and a failover the job caused itself, such as a checkpoint that expired on a slow machine.
+One watcher (`RestoreResender`) owns this and is polled while the harness waits for kill points and
+for the outputs. A heartbeat produces no output and comes after the original final heartbeat, so it
+cannot move a watermark back, and it cannot change any output. A run without restores sends none.
+
+### Pacing
+
+The integration tests produce the whole scenario at once, on a machine sized for it. The quickstart
+demo runs on a reader's machine, which may be much smaller, so `weir demo` produces its scenario
+in arrival order at 30 records per second (`DEMO_PRODUCE_RATE`; `run_scenario(produce_rate=...)`,
+`produce(rate=...)`). Left to arrive all at once, a 4-vCPU CI runner fell behind, an aligned
+checkpoint outlasted the 120 s checkpoint timeout and the job restarted from the previous one
+(tolerable failed checkpoints is 0). Pacing cannot change the results: a record's Kafka timestamp
+is its arrival time, not the time it was sent, and per-partition order is kept. The comparison with
+the reference is the proof, and the demo runs it. With the TaskManager limited to 0.8 CPU, where
+the unpaced demo reproduced that failure, the paced demo matches the reference with no expired
+checkpoint (the longest checkpoint took 20 s); at 0.6 CPU it also matches, with a longest checkpoint
+of 106 s. The paced demo takes about twelve minutes on any machine.
 
 ## What the tests do not cover
 

@@ -54,19 +54,27 @@ def _counts(outputs: Outputs) -> tuple[int, ...]:
 
 
 def _wait_for_outputs(
-    bootstrap: str, expected: tuple[int, ...], timeout_s: int, stall: Callable[[], str]
+    bootstrap: str,
+    expected: tuple[int, ...],
+    timeout_s: int,
+    stall: Callable[[], str],
+    resender: crash.RestoreResender | None = None,
 ) -> str:
     """Wait until the committed outputs settle; return "" or, if they stopped short, why.
 
     Outputs settle when every topic has its expected count and nothing changed for
     STABLE_FOR_S, or when nothing changed for STALL_AFTER_S. A run that stops short is still
     compared: a job with a flaw may commit fewer records on a topic than the reference does.
+    `resender` is polled every round, so a restore the job caused itself is followed by the final
+    heartbeats like one the harness caused.
     """
     deadline = time.monotonic() + timeout_s
     last = _counts(_read(bootstrap, "read_committed"))
     changed_at = stable_since = time.monotonic()
     while True:
         time.sleep(POLL_S)
+        if resender is not None:
+            resender.poll()
         now = time.monotonic()
         counts = _counts(_read(bootstrap, "read_committed"))
         if counts != last:
@@ -120,10 +128,13 @@ def run_scenario(
     kills: int = 0,
     timeout_s: int = 1200,
     spec: ScenarioSpec | None = None,
+    produce_rate: float | None = None,
 ) -> RunResult:
     """Run one seeded scenario through the Flink job and compare it with the reference.
 
     `spec` replaces the default scenario of the seed (the quickstart demo runs a smaller one).
+    `produce_rate` (records per second) paces the replay in arrival order; the default sends it
+    all at once. Pacing cannot change the results: a record's timestamp is its arrival time.
     """
     started = time.monotonic()
     bootstrap = os.environ.get("WEIR_BOOTSTRAP", "127.0.0.1:19092")
@@ -145,9 +156,14 @@ def run_scenario(
             started,
             spec,
             reference_config(job_env),
+            produce_rate=produce_rate,
         )
     finally:
         job_control.cancel_all(rest)
+
+
+def _restored(rest: FlinkRest, job_id: str) -> int:
+    return int(rest.checkpoints(job_id)["counts"]["restored"])
 
 
 def _kill_phase(
@@ -159,22 +175,28 @@ def _kill_phase(
     records: Sequence[ProducedRecord],
     total: int,
     timeout_s: int,
+    resender: crash.RestoreResender,
 ) -> list[int]:
-    """Kill the TaskManager at `kills` seeded points of `total` committed decisions."""
+    """Kill the TaskManager at `kills` seeded points of `total` committed decisions.
+
+    The final heartbeats that follow each restore are sent by `resender`, polled while this waits.
+    """
     if kills == 0:
         return []
-    beats = crash.repeat_final_heartbeats(records)
+    crash.repeat_final_heartbeats(records)  # refuse a scenario that does not end in heartbeats
 
-    def restart() -> None:
-        crash.start_taskmanager()
-        produce(beats, bootstrap)
+    def sleep(seconds: float) -> None:
+        time.sleep(seconds)
+        resender.poll()
 
     return crash.kill_at_points(
         crash.kill_points(seed, kills, total),
         lambda: len(read_all(bootstrap, "weir.decisions", "read_committed")),
         deadline_s=timeout_s,
-        restored=lambda: int(rest.checkpoints(job_id)["counts"]["restored"]),
-        start=restart,
+        restored=lambda: _restored(rest, job_id),
+        kill=crash.kill_taskmanager,
+        start=crash.start_taskmanager,
+        sleep=sleep,
     )
 
 
@@ -188,16 +210,21 @@ def _run_submitted(
     started: float,
     spec: ScenarioSpec | None = None,
     cfg: Config | None = None,
+    produce_rate: float | None = None,
 ) -> RunResult:
     job_control.wait_running(job_id, rest=rest)
 
     cfg = cfg or Config(settle_window_ms=SETTLE_WINDOW_MS)
     records = generate(spec or ScenarioSpec(seed), cfg)
     expected = run(records, cfg)
-    produce(records, bootstrap)
+    produce(records, bootstrap, rate=produce_rate)
 
+    resender = crash.RestoreResender(
+        lambda: _restored(rest, job_id),
+        lambda: produce(crash.repeat_final_heartbeats(records), bootstrap),
+    )
     killed_at = _kill_phase(
-        job_id, rest, bootstrap, seed, kills, records, len(expected.decisions), timeout_s
+        job_id, rest, bootstrap, seed, kills, records, len(expected.decisions), timeout_s, resender
     )
 
     def stall() -> str:
@@ -206,11 +233,11 @@ def _run_submitted(
         except (LookupError, OSError) as error:
             return f"unavailable ({error})"
 
-    stalled = _wait_for_outputs(bootstrap, _counts(expected), timeout_s, stall)
+    stalled = _wait_for_outputs(bootstrap, _counts(expected), timeout_s, stall, resender)
 
     committed = _read(bootstrap, "read_committed")
     behind = _behind_watermark(committed.late)
-    restored = int(rest.checkpoints(job_id)["counts"]["restored"])
+    restored = _restored(rest, job_id)
     return RunResult(
         report=diff(expected, committed),
         expected=expected,

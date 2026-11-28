@@ -67,7 +67,7 @@ def repeat_final_heartbeats(records: Sequence[ProducedRecord]) -> tuple[Produced
     Watermarks are not part of a checkpoint: after a restore, a source subtask whose partitions
     were already read to the end emits no watermark until it reads a new record. In production the
     next heartbeat provides one; a replayed scenario has no next heartbeat, so the harness sends
-    the final ones again after every restart (they carry no data, so the outputs do not change).
+    the final ones again after every restore (they carry no data, so the outputs do not change).
     """
     last: dict[int, ProducedRecord] = {}
     for record in records:
@@ -79,6 +79,34 @@ def repeat_final_heartbeats(records: Sequence[ProducedRecord]) -> tuple[Produced
                 f"partition {partition} ends with offset {record.offset}, not a heartbeat"
             )
     return tuple(record for _, record in sorted(last.items()))
+
+
+class RestoreResender:
+    """Calls `send` once for every restore the job reports, whatever caused it.
+
+    `restored` is the job's count of restores from a checkpoint. A restore the harness caused (it
+    killed the TaskManager) and one the job caused itself (a checkpoint that expired under load)
+    leave the same gap, so this is the one place that closes it: `poll` sends the final
+    heartbeats when the count has grown since the last poll. A reply that fails is skipped; the
+    next poll sees the same count.
+    """
+
+    def __init__(self, restored: Callable[[], int], send: Callable[[], None]) -> None:
+        self._restored = restored
+        self._send = send
+        self._seen = 0
+
+    def poll(self) -> bool:
+        """Send if the job restored since the last poll; return whether it did."""
+        try:
+            count = self._restored()
+        except (LookupError, OSError):
+            return False
+        if count <= self._seen:
+            return False
+        self._seen = count
+        self._send()
+        return True
 
 
 def kill_points(seed: int, kills: int, total: int) -> list[int]:

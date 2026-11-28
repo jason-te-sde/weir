@@ -7,6 +7,9 @@ from weir.gen.scenario import ScenarioSpec
 from weir.harness.compare import Report
 
 DEMO_SPEC = ScenarioSpec(seed=7, accounts=100, duration_ms=1_800_000)
+# Records per second the demo replays at. All at once, a slow machine falls behind and its
+# checkpoints expire (docs/testing.md); a paced replay keeps the job inside its limits.
+DEMO_PRODUCE_RATE = 30.0
 SAMPLE_COUNT = 5
 _RISK_ORDER = {"decline": 0, "review": 1, "approve": 2}
 

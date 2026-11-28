@@ -235,3 +235,46 @@ def test_a_taskmanager_that_vanishes_during_the_pause_is_started_again() -> None
 def test_a_taskmanager_that_never_registers_is_reported() -> None:
     with pytest.raises(TimeoutError, match="no TaskManager registered 0 s after starting it"):
         _ensure([0], timeout_s=0)
+
+
+class Restores:
+    """A job whose count of restores from a checkpoint is scripted, one value per poll."""
+
+    def __init__(self, counts: list[int | OSError]) -> None:
+        self.counts = counts
+
+    def __call__(self) -> int:
+        count = self.counts.pop(0) if len(self.counts) > 1 else self.counts[0]
+        if isinstance(count, OSError):
+            raise count
+        return count
+
+
+def test_a_restore_the_harness_did_not_cause_triggers_exactly_one_resend() -> None:
+    sent: list[str] = []
+    resender = crash.RestoreResender(Restores([0, 0, 1, 1, 1]), lambda: sent.append("beats"))
+    assert [resender.poll() for _ in range(5)] == [False, False, True, False, False]
+    assert sent == ["beats"]
+
+
+def test_no_restore_means_no_resend() -> None:
+    sent: list[str] = []
+    resender = crash.RestoreResender(Restores([0]), lambda: sent.append("beats"))
+    assert not any(resender.poll() for _ in range(10))
+    assert sent == []
+
+
+def test_every_further_restore_triggers_one_more_resend() -> None:
+    sent: list[str] = []
+    resender = crash.RestoreResender(Restores([0, 1, 1, 2]), lambda: sent.append("beats"))
+    for _ in range(4):
+        resender.poll()
+    assert sent == ["beats", "beats"]
+
+
+def test_a_reply_that_fails_is_skipped_and_the_restore_is_still_caught() -> None:
+    sent: list[str] = []
+    counts: list[int | OSError] = [0, OSError("connection refused"), 1]
+    resender = crash.RestoreResender(Restores(counts), lambda: sent.append("beats"))
+    assert [resender.poll() for _ in range(3)] == [False, False, True]
+    assert sent == ["beats"]

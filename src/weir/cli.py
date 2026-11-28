@@ -107,6 +107,7 @@ def _run(args: argparse.Namespace) -> int:
 
 def _demo(_args: argparse.Namespace) -> int:
     from weir.demo import (
+        DEMO_PRODUCE_RATE,
         DEMO_SPEC,
         SAMPLE_COUNT,
         describe_decision,
@@ -116,7 +117,7 @@ def _demo(_args: argparse.Namespace) -> int:
     from weir.harness.scenario_run import run_scenario
 
     print("replaying a 100-account, 30-minute scenario through the running Flink job ...")
-    result = run_scenario(DEMO_SPEC.seed, spec=DEMO_SPEC)
+    result = run_scenario(DEMO_SPEC.seed, spec=DEMO_SPEC, produce_rate=DEMO_PRODUCE_RATE)
     print("committed records per output topic:")
     for line in format_counts(result.report):
         print(f"  {line}")

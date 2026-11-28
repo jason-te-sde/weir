@@ -1,5 +1,5 @@
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Literal
 
 from confluent_kafka import OFFSET_BEGINNING, Consumer, KafkaError, Producer, TopicPartition
@@ -25,12 +25,30 @@ def check_arrival_order(records: Sequence[ProducedRecord]) -> None:
         last[record.partition] = record
 
 
-def produce(records: Sequence[ProducedRecord], bootstrap: str, topic: str = "weir.events") -> None:
+def produce(
+    records: Sequence[ProducedRecord],
+    bootstrap: str,
+    topic: str = "weir.events",
+    *,
+    rate: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
     """Write each record to its own partition with its arrival time as the Kafka timestamp.
 
-    Raises ValueError, before anything is sent, if arrival time decreases within a partition.
+    Without `rate` everything is sent at once, in the order given. With `rate` (records per
+    second) the records are sent in arrival order, one every 1 / rate seconds, so a replay can
+    be held to the speed of a slow reader's machine; the Kafka timestamps are the same either way,
+    so the results do not change. `clock` and `sleep` are injectable for tests.
+
+    Raises ValueError, before anything is sent, if arrival time decreases within a partition or
+    `rate` is not positive.
     """
+    if rate is not None and rate <= 0:
+        raise ValueError(f"rate must be positive, got {rate:g}")
     check_arrival_order(records)
+    if rate is not None:
+        records = sorted(records, key=lambda record: record.arrival_time)  # stable per partition
     errors: list[str] = []
 
     def on_delivery(error: KafkaError | None, _message: object) -> None:
@@ -45,7 +63,12 @@ def produce(records: Sequence[ProducedRecord], bootstrap: str, topic: str = "wei
             "compression.type": "none",
         }
     )
-    for record in records:
+    started = clock()
+    for index, record in enumerate(records):
+        if rate is not None:
+            owed = started + index / rate - clock()
+            if owed > 0:
+                sleep(owed)
         while True:
             try:
                 producer.produce(

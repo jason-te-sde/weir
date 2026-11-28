@@ -54,8 +54,8 @@ A restored job starts from the minimum watermark, and a source subtask whose par
 read to the end emits no watermark until it reads another record. Two consequences. First, lateness
 cannot be decided by the watermark without making results depend on crashes, so it is decided by the
 data ([ADR 0001](design/0001-arrival-time-watermarks.md)). Second, a replayed bounded scenario has
-no next heartbeat to start the watermark again, so the kill harness sends each partition's final
-heartbeat again after each restart ([docs/testing.md](testing.md)).
+no next heartbeat to start the watermark again, so the harness sends each partition's final
+heartbeat again after every restore, whatever caused it ([docs/testing.md](testing.md)).
 
 ### A checkpoint can outlive the transactions it commits
 

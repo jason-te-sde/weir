@@ -1,3 +1,6 @@
+from collections.abc import Callable
+from typing import Any
+
 import pytest
 
 from weir.core.model import ProducedRecord
@@ -24,3 +27,98 @@ def test_equal_arrival_times_within_a_partition_are_allowed() -> None:
 def test_arrival_times_may_differ_between_partitions() -> None:
     records = [ProducedRecord(0, 0, 9_000, b"a"), ProducedRecord(1, 0, 1_000, b"b")]
     kafka_io.check_arrival_order(records)
+
+
+class FakeProducer:
+    """Records what produce() sends, with the clock reading at each send."""
+
+    sent: list[tuple[int, int]] = []
+    now: Callable[[], float] = lambda: 0.0  # noqa: E731
+
+    def __init__(self, _config: dict[str, Any]) -> None:
+        pass
+
+    def produce(self, _topic: str, *, value: bytes, partition: int, **_k: Any) -> None:
+        FakeProducer.sent.append((partition, len(value)))
+        FakeProducer.times.append(FakeProducer.now())
+
+    times: list[float] = []
+
+    def poll(self, _timeout: float) -> int:
+        return 0
+
+    def flush(self, _timeout: float) -> int:
+        return 0
+
+
+class FakeTime:
+    def __init__(self) -> None:
+        self.now = 100.0
+        self.sleeps: list[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+@pytest.fixture
+def fake_time(monkeypatch: pytest.MonkeyPatch) -> FakeTime:
+    fake = FakeTime()
+    FakeProducer.sent, FakeProducer.times, FakeProducer.now = [], [], fake.monotonic
+    monkeypatch.setattr(kafka_io, "Producer", FakeProducer)
+    return fake
+
+
+def _records() -> list[ProducedRecord]:
+    # Partition 0 holds sizes 1, 3, 5 and partition 1 holds 2, 4 (the value's length marks it).
+    return [
+        ProducedRecord(0, 0, 1_000, b"a"),
+        ProducedRecord(0, 1, 3_000, b"ccc"),
+        ProducedRecord(0, 2, 5_000, b"eeeee"),
+        ProducedRecord(1, 0, 2_000, b"bb"),
+        ProducedRecord(1, 1, 4_000, b"dddd"),
+    ]
+
+
+def test_without_a_rate_everything_is_sent_at_once_in_the_given_order(fake_time: FakeTime) -> None:
+    kafka_io.produce(_records(), "b", clock=fake_time.monotonic, sleep=fake_time.sleep)
+    assert [size for _p, size in FakeProducer.sent] == [1, 3, 5, 2, 4]
+    assert fake_time.sleeps == []
+
+
+def test_with_a_rate_records_go_out_in_arrival_order(fake_time: FakeTime) -> None:
+    kafka_io.produce(_records(), "b", rate=10, clock=fake_time.monotonic, sleep=fake_time.sleep)
+    assert [size for _p, size in FakeProducer.sent] == [1, 2, 3, 4, 5]
+    per_partition = [[s for p, s in FakeProducer.sent if p == part] for part in (0, 1)]
+    assert per_partition == [[1, 3, 5], [2, 4]]
+
+
+def test_with_a_rate_the_sends_are_spaced_by_the_rate(fake_time: FakeTime) -> None:
+    kafka_io.produce(_records(), "b", rate=10, clock=fake_time.monotonic, sleep=fake_time.sleep)
+    start = 100.0
+    assert FakeProducer.times == pytest.approx([start + i / 10 for i in range(5)])
+    assert sum(fake_time.sleeps) == pytest.approx(0.4)
+
+
+def test_a_slow_producer_is_not_made_to_wait_for_time_it_already_lost(
+    fake_time: FakeTime,
+) -> None:
+    # If sending itself takes longer than the interval, no sleep is owed and none is taken.
+    def slow_clock() -> float:
+        fake_time.now += 1.0
+        return fake_time.now
+
+    kafka_io.produce(_records(), "b", rate=10, clock=slow_clock, sleep=fake_time.sleep)
+    assert fake_time.sleeps == []
+
+
+@pytest.mark.parametrize("rate", [0, -5])
+def test_a_rate_that_is_not_positive_is_refused_before_anything_is_sent(
+    rate: float, fake_time: FakeTime
+) -> None:
+    with pytest.raises(ValueError, match="rate"):
+        kafka_io.produce(_records(), "b", rate=rate, clock=fake_time.monotonic)
+    assert FakeProducer.sent == []

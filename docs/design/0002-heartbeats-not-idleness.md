@@ -30,8 +30,8 @@ records, mark the subtask idle and ignore it. That timeout is measured in proces
   the broker clock (`log.message.timestamp.after.max.ms`), so the generator raises before
   producing if the flush would be too far ahead.
 - After a restore, a source subtask whose partitions were already read to the end emits no
-  watermark until it reads a record. The kill harness therefore sends each partition's final
-  heartbeat again after a restart (docs/testing.md).
+  watermark until it reads a record. The harness therefore sends each partition's final
+  heartbeat again after every restore (docs/testing.md).
 
 ## Rejected alternatives
 

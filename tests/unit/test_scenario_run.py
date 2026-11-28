@@ -1,10 +1,12 @@
+import itertools
 from typing import Literal
 
 import pytest
 
 from weir.core.codec import canonical
 from weir.core.model import ProducedRecord
-from weir.harness import scenario_run
+from weir.gen.scenario import ScenarioSpec
+from weir.harness import crash, scenario_run
 from weir.harness.flink_rest import FlinkRest
 from weir.reference.runtime import Outputs
 
@@ -75,9 +77,10 @@ def test_a_run_without_kills_needs_no_final_heartbeats() -> None:
     # Restart heartbeats are only for runs that kill; a scenario need not end in heartbeats.
     records = [ProducedRecord(0, 0, 5, canonical({"type": "auth"}))]
     rest = FlinkRest("http://127.0.0.1:9")
-    assert scenario_run._kill_phase("job", rest, "b", 1, 0, records, 100, 60) == []
+    resender = crash.RestoreResender(lambda: 0, lambda: None)
+    assert scenario_run._kill_phase("job", rest, "b", 1, 0, records, 100, 60, resender) == []
     with pytest.raises(ValueError, match="not a heartbeat"):
-        scenario_run._kill_phase("job", rest, "b", 1, 1, records, 100, 60)
+        scenario_run._kill_phase("job", rest, "b", 1, 1, records, 100, 60, resender)
 
 
 def test_a_run_makes_sure_a_taskmanager_is_registered_before_it_submits(
@@ -139,3 +142,101 @@ def test_the_job_and_the_reference_get_the_same_settle_window_and_lateness(
     scenario_run.run_scenario(1, env={"WEIR_ALLOWED_LATENESS_MS": "5000"})
     assert submitted[0]["WEIR_ALLOWED_LATENESS_MS"] == "5000"
     assert submitted[0]["WEIR_SETTLE_WINDOW_MS"] == str(scenario_run.SETTLE_WINDOW_MS)
+
+
+BEAT = canonical({"type": "heartbeat", "schema_version": 1})
+
+
+class FakeJob:
+    """A job that restores on the second poll after the TaskManager is started again."""
+
+    def __init__(self) -> None:
+        self.restores = 0
+        self.polls_since_start: int | None = None
+        self.events: list[str] = []
+        self.committed = 0
+
+    def kill(self) -> None:
+        self.events.append("kill")
+
+    def start(self) -> None:
+        self.events.append("start")
+        self.polls_since_start = 0
+
+    def restored(self) -> int:
+        if self.polls_since_start is not None:
+            self.polls_since_start += 1
+            if self.polls_since_start == 2:
+                self.polls_since_start = None
+                self.restores += 1
+        return self.restores
+
+    def read_all(self, _bootstrap: str, _topic: str, _isolation: str) -> list[bytes]:
+        self.committed += 40
+        return [b""] * self.committed
+
+
+def test_a_kill_is_followed_by_one_resend_made_by_the_restore_watcher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    job = FakeJob()
+    monkeypatch.setattr(scenario_run, "time", Clock())
+    monkeypatch.setattr(crash, "kill_taskmanager", job.kill)
+    monkeypatch.setattr(crash, "start_taskmanager", job.start)
+    monkeypatch.setattr(scenario_run, "read_all", job.read_all)
+    monkeypatch.setattr(scenario_run, "produce", lambda *_a, **_k: job.events.append("resend"))
+    records = [ProducedRecord(0, 0, 5, BEAT)]
+    resender = crash.RestoreResender(job.restored, lambda: scenario_run.produce(records, "b"))
+    rest = FlinkRest("http://127.0.0.1:9")
+    monkeypatch.setattr(rest, "checkpoints", lambda _job: {"counts": {"restored": job.restored()}})
+    killed = scenario_run._kill_phase("job", rest, "b", 1, 1, records, 100, 600, resender)
+    assert len(killed) == 1
+    assert job.events == ["kill", "start", "resend"]
+
+
+def test_the_wait_for_outputs_resends_after_a_restore_the_harness_did_not_cause(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_reads(monkeypatch, [(0, 0, 0, 0), (5, 5, 1, 1), (10, 9, 2, 2)])
+    sent: list[str] = []
+    counts = itertools.chain([0], itertools.repeat(1))
+    resender = crash.RestoreResender(lambda: next(counts), lambda: sent.append("beats"))
+    assert scenario_run._wait_for_outputs("b", (10, 9, 2, 2), 600, lambda: "wm", resender) == ""
+    assert sent == ["beats"]
+
+
+def test_a_run_hands_its_produce_rate_on_and_defaults_to_all_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[object] = []
+    monkeypatch.setattr(scenario_run.job_control, "cancel_all", lambda *_a, **_k: None)
+    monkeypatch.setattr(scenario_run, "ensure_taskmanager", lambda *_a, **_k: None)
+    monkeypatch.setattr(scenario_run, "reset_topics", lambda *_a, **_k: None)
+    monkeypatch.setattr(scenario_run.job_control, "submit", lambda *_a, **_k: "job")
+    monkeypatch.setattr(
+        scenario_run, "_run_submitted", lambda *_a, **k: seen.append(k.get("produce_rate", None))
+    )
+    scenario_run.run_scenario(1)
+    scenario_run.run_scenario(1, produce_rate=75.0)
+    assert seen == [None, 75.0]
+
+
+def test_the_scenario_is_produced_at_the_rate_it_was_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Stop(Exception):
+        pass
+
+    seen: list[dict[str, object]] = []
+
+    def fake_produce(_records: object, _bootstrap: str, **kwargs: object) -> None:
+        seen.append(kwargs)
+        raise Stop
+
+    monkeypatch.setattr(scenario_run.job_control, "wait_running", lambda *_a, **_k: None)
+    monkeypatch.setattr(scenario_run, "produce", fake_produce)
+    rest = FlinkRest("http://127.0.0.1:9")
+    with pytest.raises(Stop):
+        scenario_run._run_submitted(
+            "job", rest, "b", 1, 0, 60, 0.0, ScenarioSpec(1, accounts=3, duration_ms=60_000),
+            produce_rate=42.0,
+        )  # fmt: skip
+    assert seen == [{"rate": 42.0}]

@@ -4,7 +4,13 @@ import pytest
 
 from weir import cli
 from weir.core.codec import canonical
-from weir.demo import DEMO_SPEC, describe_decision, format_counts, sample_decisions
+from weir.demo import (
+    DEMO_PRODUCE_RATE,
+    DEMO_SPEC,
+    describe_decision,
+    format_counts,
+    sample_decisions,
+)
 from weir.harness import scenario_run
 from weir.harness.compare import Report
 from weir.reference.runtime import Outputs
@@ -97,6 +103,7 @@ def test_the_demo_command_prints_counts_samples_and_the_verdict(
     assert cli.main(["demo"]) == 0
     out = capsys.readouterr().out
     assert seen["spec"] == DEMO_SPEC
+    assert seen["produce_rate"] == DEMO_PRODUCE_RATE
     assert "weir.decisions: 2 records" in out
     assert out.index("decline") < out.index("approve")
     assert "matches the reference" in out
