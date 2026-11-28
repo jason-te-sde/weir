@@ -1,8 +1,10 @@
 import threading
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from confluent_kafka import KafkaError
 
 from weir.core.model import ProducedRecord
 from weir.harness import kafka_io
@@ -172,3 +174,127 @@ def test_a_set_stop_event_sends_nothing_further(rate: float | None, fake_time: F
 def test_a_stop_event_that_is_never_set_changes_nothing(fake_time: FakeTime) -> None:
     kafka_io.produce(_records(), "b", stop=threading.Event(), clock=fake_time.monotonic)
     assert len(FakeProducer.sent) == 5
+
+
+class FakeMessage:
+    def __init__(
+        self, partition: int, value: bytes | None, error: KafkaError | None = None
+    ) -> None:
+        self._partition, self._value, self._error = partition, value, error
+
+    def partition(self) -> int:
+        return self._partition
+
+    def value(self) -> bytes | None:
+        return self._value
+
+    def error(self) -> KafkaError | None:
+        return self._error
+
+
+class FakeConsumer:
+    """A one-partition consumer over a log of data records (bytes) and control records (None).
+
+    The offset of a log entry is its index, so the high watermark is the log's length. Control
+    records are skipped silently, so the position stays at the offset after the last data record
+    when the consumer reaches the end, as it does with a trailing transaction marker.
+    """
+
+    log: list[bytes | None] = []
+    position_offset = 0
+    seeks: list[int] = []
+    eofs = 0
+    on_first_eof: Callable[[list[bytes | None]], None] | None = None
+
+    def __init__(self, _config: dict[str, Any]) -> None:
+        pass
+
+    def list_topics(self, topic: str, timeout: float) -> Any:
+        partitions = {0: object()}
+        return SimpleNamespace(topics={topic: SimpleNamespace(partitions=partitions)})
+
+    def assign(self, _partitions: list[Any]) -> None:
+        FakeConsumer.position_offset = 0
+
+    def poll(self, _timeout: float) -> FakeMessage:
+        log = FakeConsumer.log
+        while FakeConsumer.position_offset < len(log):
+            offset = FakeConsumer.position_offset
+            value = log[offset]
+            if value is None:
+                # A control record: consumed silently, but the position only moves past it when a
+                # data record follows (a trailing one leaves the position where it was).
+                if any(v is not None for v in log[offset:]):
+                    FakeConsumer.position_offset += 1
+                    continue
+                break
+            FakeConsumer.position_offset += 1
+            return FakeMessage(0, value)
+        FakeConsumer.eofs += 1
+        if FakeConsumer.eofs == 1 and FakeConsumer.on_first_eof is not None:
+            FakeConsumer.on_first_eof(FakeConsumer.log)
+        return FakeMessage(0, None, KafkaError(KafkaError._PARTITION_EOF))
+
+    def get_watermark_offsets(self, _tp: Any, timeout: float) -> tuple[int, int]:
+        return 0, len(FakeConsumer.log)
+
+    def position(self, partitions: list[Any]) -> list[Any]:
+        return [SimpleNamespace(offset=FakeConsumer.position_offset)]
+
+    def seek(self, tp: Any) -> None:
+        FakeConsumer.seeks.append(tp.offset)
+        FakeConsumer.position_offset = tp.offset
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.fixture
+def fake_consumer(monkeypatch: pytest.MonkeyPatch) -> type[FakeConsumer]:
+    FakeConsumer.log, FakeConsumer.position_offset = [], 0
+    FakeConsumer.seeks, FakeConsumer.eofs, FakeConsumer.on_first_eof = [], 0, None
+    monkeypatch.setattr(kafka_io, "Consumer", FakeConsumer)
+    return FakeConsumer
+
+
+def test_a_trailing_control_record_gap_is_accepted_after_one_recheck(
+    fake_consumer: type[FakeConsumer],
+) -> None:
+    fake_consumer.log = [b"a", b"b", None]  # a transaction marker after the last data record
+    assert kafka_io.read_all("b", "t", "read_uncommitted") == [b"a", b"b"]
+    assert fake_consumer.seeks == [2]  # the position was below the high watermark: one recheck
+    assert fake_consumer.eofs == 2
+
+
+def test_a_record_appended_after_the_first_eof_is_read_not_dropped(
+    fake_consumer: type[FakeConsumer],
+) -> None:
+    fake_consumer.log = [b"a", b"b"]
+    fake_consumer.on_first_eof = lambda log: log.append(b"c")
+    assert kafka_io.read_all("b", "t", "read_uncommitted") == [b"a", b"b", b"c"]
+
+
+def test_an_eof_at_the_high_watermark_finishes_without_a_seek(
+    fake_consumer: type[FakeConsumer],
+) -> None:
+    fake_consumer.log = [b"a", b"b"]
+    assert kafka_io.read_all("b", "t", "read_uncommitted") == [b"a", b"b"]
+    assert fake_consumer.seeks == []
+    assert fake_consumer.eofs == 1
+
+
+def test_a_data_record_clears_the_recheck_of_its_partition(
+    fake_consumer: type[FakeConsumer],
+) -> None:
+    # A marker, then (appended after the first EOF) a record and another marker: the second gap
+    # is a new one and gets its own recheck.
+    fake_consumer.log = [b"a", None]
+    fake_consumer.on_first_eof = lambda log: log.extend([b"b", None])
+    assert kafka_io.read_all("b", "t", "read_uncommitted") == [b"a", b"b"]
+    assert fake_consumer.seeks == [1, 3]
+
+
+def test_a_committed_read_never_seeks(fake_consumer: type[FakeConsumer]) -> None:
+    fake_consumer.log = [b"a", None]
+    assert kafka_io.read_all("b", "t", "read_committed") == [b"a"]
+    assert fake_consumer.seeks == []

@@ -120,6 +120,7 @@ def read_all(
         consumer.assign([TopicPartition(topic, p, OFFSET_BEGINNING) for p in partitions])
         deadline = time.monotonic() + timeout_s
         finished: set[int] = set()
+        rechecked: dict[int, int] = {}  # partition -> the position it was sought back to
         values: list[bytes] = []
         while len(finished) < len(partitions):
             if time.monotonic() > deadline:
@@ -135,26 +136,46 @@ def read_all(
                 if error.code() == KafkaError._PARTITION_EOF:
                     eof_partition = message.partition()
                     if eof_partition is not None:
-                        if isolation == "read_uncommitted":
-                            _check_reached_end(consumer, topic, eof_partition)
+                        if isolation == "read_uncommitted" and not _reached_end(
+                            consumer, topic, eof_partition, rechecked
+                        ):
+                            continue
                         finished.add(eof_partition)
                     continue
                 raise RuntimeError(f"reading {topic}: {error}")
             value = message.value()
             if value is not None:
                 values.append(value)
+                data_partition = message.partition()
+                if data_partition is not None:
+                    rechecked.pop(data_partition, None)
         return values
     finally:
         consumer.close()
 
 
-def _check_reached_end(consumer: Consumer, topic: str, partition: int) -> None:
-    """With read_uncommitted the stable offset is the high watermark, so EOF must reach it.
+def _reached_end(consumer: Consumer, topic: str, partition: int, rechecked: dict[int, int]) -> bool:
+    """Whether an EOF on a read_uncommitted partition is its end; if not, read on from `position`.
 
-    (For read_committed EOF is the last stable offset, which may sit below the high watermark.)
+    With read_uncommitted the stable offset is the high watermark, but an EOF can arrive below the
+    high watermark fetched just after it: a record appended in between, or a trailing control
+    record (a transaction marker) that no consumer returns. So an EOF at or past the high watermark
+    finishes the partition. An EOF below it seeks back to the position and keeps polling: a data
+    record that was appended is then read. A second EOF at the same position, with no data record
+    from the partition in between (`rechecked` holds the position of the first), means the gap
+    holds only control records, and finishes the partition.
+
+    (For read_committed EOF is the last stable offset, which may sit below the high watermark, and
+    this check is not used.)
     """
     tp = TopicPartition(topic, partition)
     _low, high = consumer.get_watermark_offsets(tp, timeout=10)
     position = consumer.position([tp])[0].offset
-    if 0 <= position < high:
-        raise RuntimeError(f"{topic}[{partition}] read_uncommitted stopped at {position} of {high}")
+    if position < 0 or position >= high:
+        rechecked.pop(partition, None)
+        return True
+    if rechecked.get(partition) == position:
+        return True
+    rechecked[partition] = position
+    consumer.seek(TopicPartition(topic, partition, position))
+    return False
