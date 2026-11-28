@@ -92,8 +92,8 @@ checkpoint barrier cannot overtake. Checkpoints outlasted the 120 s timeout on t
 and the job restarted from the previous one (tolerable failed checkpoints is 0), and the restore
 made the burst larger
 ([ADR 0012](design/0012-paced-replays.md), [lessons](lessons.md)). Pacing cannot change the
-results: a record's Kafka timestamp is its arrival time, not the time it was sent, and
-per-partition order is kept. The comparison with the reference is the proof, and every test runs it.
+results by construction: a record's Kafka timestamp is its arrival time, not the time it was sent,
+and per-partition order is kept. Every run's comparison with the reference checks it.
 
 Production runs in a worker thread beside the kill phase, so kills land while records still
 arrive. The final-heartbeat re-send is gated: it is polled only once production has finished,

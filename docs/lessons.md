@@ -138,7 +138,8 @@ It happened again in CI, during a failover cancel of a three-kill run: the TaskM
 code 1, nothing restarted it (compose had no restart policy), and the job restarted every 2 s
 without finding a slot. The TaskManager service now has `restart: on-failure` in `compose.yaml`, so
 Docker starts it again after an exit with an error. Docker did not restart a TaskManager that
-`docker compose kill` had killed (checked once, five seconds after the kill), so the harness's own
+`docker compose kill` had killed (checked once, five seconds after the kill, on a container that
+had the policy applied while running with `docker update`, not by recreating it), so the harness's own
 kills stay under its control. The harness also makes sure
 a TaskManager is registered before every scenario run and every benchmark run
 (`weir.harness.crash.ensure_taskmanager`), starting the container again if it is not running.

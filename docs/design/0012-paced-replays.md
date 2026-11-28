@@ -36,8 +36,9 @@ The quickstart demo is already paced at 30 records per second and passed on the 
 
 ## Consequences
 
-- Results are unchanged. A record's Kafka timestamp is its arrival time, not the time it was sent,
-  and per-partition order is kept; the comparison with the reference is the check.
+- Pacing cannot change the results, by construction: a record's Kafka timestamp is its arrival
+  time, not the time it was sent, and per-partition order is kept. Every run's comparison with the
+  reference checks it.
 - A 48,000-record scenario takes about 27 minutes to replay (49,000 records at 30 per second;
   arithmetic, not a measurement). CI runs the integration tests as parallel legs for that reason.
 - An all-at-once catch-up of a 6-hour backlog on a machine as slow as the CI runner is a known limit

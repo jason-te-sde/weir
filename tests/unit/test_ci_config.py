@@ -147,3 +147,11 @@ def test_the_taskmanager_is_restarted_when_it_exits_with_an_error() -> None:
     # Beam's reference-count error during a failover cancel ends the process with code 1.
     taskmanager = _load(ROOT / "compose.yaml")["services"]["taskmanager"]
     assert taskmanager["restart"] == "on-failure"
+
+
+def test_the_leg_selects_its_tests_through_an_array_not_an_unquoted_expansion() -> None:
+    job = _load(ROOT / ".github" / "workflows" / "ci.yml")["jobs"]["integration"]
+    step = next(s for s in job["steps"] if s.get("env", {}).get("TESTS"))
+    assert 'read -r -a tests <<< "$TESTS"' in step["run"]
+    assert 'uv run pytest "${tests[@]}"' in step["run"]
+    assert "$TESTS" not in step["run"].replace('<<< "$TESTS"', "")

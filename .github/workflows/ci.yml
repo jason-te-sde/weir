@@ -82,7 +82,10 @@ jobs:
         if: matrix.leg == 'stream-vs-batch'
         run: docker compose --profile tools run --rm tools python -m pytest tests/spark -q
       - name: Run ${{ matrix.leg }}
-        run: uv run pytest $TESTS -q -rP
+        run: |
+          # An array keeps ids such as test_seed_matches_reference[1] from being globbed.
+          read -r -a tests <<< "$TESTS"
+          uv run pytest "${tests[@]}" -q -rP
         env:
           WEIR_INTEGRATION: "1"
           TESTS: ${{ matrix.tests }}
