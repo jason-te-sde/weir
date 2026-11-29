@@ -1,0 +1,160 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+
+  unit:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: uv sync --locked
+      - run: uv run pytest tests/unit -q
+
+  # Each seeded scenario takes about 27 minutes to replay at the live-like rate (docs/testing.md),
+  # so the tests that replay one run as parallel legs instead of one serial job.
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: three-kills
+            tests: tests/integration/test_crash.py
+          - leg: seed-1
+            tests: "tests/integration/test_flink_vs_reference.py::test_seed_matches_reference[1]"
+          - leg: seed-2
+            tests: "tests/integration/test_flink_vs_reference.py::test_seed_matches_reference[2]"
+          - leg: stream-vs-batch
+            tests: tests/integration/test_stream_vs_batch.py
+          - leg: rest
+            tests: >-
+              tests/integration
+              --ignore=tests/integration/test_crash.py
+              --ignore=tests/integration/test_flink_vs_reference.py
+              --ignore=tests/integration/test_stream_vs_batch.py
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the Flink image with a layer cache
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/flink/Dockerfile
+          tags: weir-flink:local
+          load: true
+          cache-from: type=gha
+          # Only the rest leg exports the cache: five legs writing it at once can conflict on a
+          # cold cache (the flaws job reads it the same way).
+          cache-to: ${{ matrix.leg == 'rest' && 'type=gha,mode=max' || '' }}
+      - run: uv sync --locked
+      # The image was built and loaded as weir-flink:local above, the tag compose.yaml names, so
+      # compose starts it instead of building it again.
+      - run: docker compose up -d --wait
+      - run: uv run weir topics reset
+      - name: Build the tools image for the PySpark backfill
+        if: matrix.leg == 'stream-vs-batch'
+        run: docker compose --profile tools build tools
+      - name: Run the PySpark backfill tests
+        if: matrix.leg == 'stream-vs-batch'
+        run: docker compose --profile tools run --rm tools python -m pytest tests/spark -q
+      - name: Run ${{ matrix.leg }}
+        run: |
+          # An array keeps ids such as test_seed_matches_reference[1] from being globbed.
+          read -r -a tests <<< "$TESTS"
+          uv run pytest "${tests[@]}" -q -rP
+        env:
+          WEIR_INTEGRATION: "1"
+          TESTS: ${{ matrix.tests }}
+      - name: Dump compose logs
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Tear down
+        if: always()
+        run: docker compose --profile tools down -v
+
+  flaws:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        flaw:
+          - at_least_once_sink
+          - arrival_order
+          - no_tiebreak
+          - forward_late
+          - window_off_by_one
+          - dedup_after_late
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the Flink image with a layer cache
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/flink/Dockerfile
+          tags: weir-flink:local
+          load: true
+          # Only the integration job's rest leg exports the cache: several legs writing it at once
+          # can conflict on a cold cache.
+          cache-from: type=gha
+      - run: uv sync --locked
+      # The image was built and loaded as weir-flink:local above, the tag compose.yaml names, so
+      # compose starts it instead of building it again.
+      - run: docker compose up -d --wait
+      - run: uv run weir topics reset
+      - name: The comparison catches ${{ matrix.flaw }}
+        run: scripts/flaws.sh ${{ matrix.flaw }}
+      - name: Dump compose logs
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Tear down
+        if: always()
+        run: docker compose --profile tools down -v
+
+  clean-clone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone the checkout into a fresh directory
+        run: git clone "$GITHUB_WORKSPACE" "$RUNNER_TEMP/weir-clean"
+      - name: Quickstart, step 1
+        working-directory: ${{ runner.temp }}/weir-clean
+        run: docker compose up -d --build --wait
+      - name: Quickstart, step 2
+        working-directory: ${{ runner.temp }}/weir-clean
+        run: docker compose run --rm tools weir demo
+      - name: Dump compose logs
+        if: failure()
+        working-directory: ${{ runner.temp }}/weir-clean
+        run: docker compose logs --no-color
+      - name: Tear down
+        if: always()
+        working-directory: ${{ runner.temp }}/weir-clean
+        run: docker compose --profile tools down -v

@@ -1,0 +1,61 @@
+[project]
+name = "weir"
+version = "0.1.0"
+description = "A Kafka and Flink payment-events pipeline with a pure, testable core."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.12"
+dependencies = [
+    "confluent-kafka",
+    "boto3",
+    "pyarrow",
+]
+
+[project.scripts]
+weir = "weir.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "hypothesis",
+    "pytest-cov",
+    "ruff",
+    "mypy",
+    "pyyaml",
+    "types-pyyaml",
+    "boto3-stubs[sns,sqs]",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/weir"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-m 'not flaw'"
+markers = [
+    "flaw: an injected-flaw run that the comparison must catch; deselected unless -m flaw",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["pyflink.*", "pyspark.*", "pyarrow.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["weir.flink.*"]
+disallow_subclassing_any = false

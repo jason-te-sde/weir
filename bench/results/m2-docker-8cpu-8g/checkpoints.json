@@ -1,0 +1,72 @@
+{
+  "benchmark": "checkpoints",
+  "config": {
+    "accounts": [
+      10000,
+      100000
+    ],
+    "checkpoint_interval_ms": 2000,
+    "fill_rate_events_per_s": 159.13023490120395,
+    "parallelism": 2,
+    "python_bundle_size": 1,
+    "rate_events_per_s": 106.0868232674693,
+    "seed": 1,
+    "state_backend": "rocksdb, incremental",
+    "steady_s": 180
+  },
+  "machine": "m2-docker-8cpu-8g",
+  "results": {
+    "accounts_10000": {
+      "accounts": 10000,
+      "checkpointed_size_bytes": {
+        "max": 3944380.0,
+        "median": 352111.5
+      },
+      "checkpoints": 90,
+      "duration_ms": {
+        "max": 310.0,
+        "median": 115.5
+      },
+      "failed": 0,
+      "fill_seconds": 65.85866204201011,
+      "job": {
+        "checkpoints_completed": 121,
+        "checkpoints_failed": 2,
+        "failed_checkpoints": [],
+        "restarts": 0,
+        "restored_checkpoints": 0
+      },
+      "state_size_bytes": {
+        "max": 4172548.0,
+        "median": 3023586.5
+      }
+    },
+    "accounts_100000": {
+      "accounts": 100000,
+      "checkpointed_size_bytes": {
+        "max": 18413615.0,
+        "median": 803313.0
+      },
+      "checkpoints": 90,
+      "duration_ms": {
+        "max": 1852.0,
+        "median": 130.5
+      },
+      "failed": 0,
+      "fill_seconds": 632.4179660829832,
+      "job": {
+        "checkpoints_completed": 405,
+        "checkpoints_failed": 3,
+        "failed_checkpoints": [],
+        "restarts": 0,
+        "restored_checkpoints": 0
+      },
+      "state_size_bytes": {
+        "max": 18701156.0,
+        "median": 17503085.5
+      }
+    }
+  },
+  "started_at": "2026-11-25T19:55:26Z",
+  "weir_commit": "eb13537e2f7533639c8cd6b4f2d3edaaaf150e63"
+}

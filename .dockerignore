@@ -1,0 +1,4 @@
+# Hidden files and directories (.git, .venv, caches, CI configuration) are not part of any build.
+.*
+**/__pycache__
+data

@@ -1,0 +1,107 @@
+name: weir
+
+x-flink-image: &flink-build
+  build:
+    context: .
+    dockerfile: docker/flink/Dockerfile
+  image: weir-flink:local
+
+x-flink-common: &flink-common
+  <<: *flink-build
+  volumes:
+    - ./src:/opt/weir/src:ro
+    - checkpoints:/checkpoints
+
+services:
+  kafka:
+    image: ${KAFKA_IMAGE:-apache/kafka:4.2.2}
+    ports:
+      - "127.0.0.1:19092:19092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://127.0.0.1:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 4
+      KAFKA_HEAP_OPTS: -Xmx768m
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 10s
+
+  jobmanager:
+    <<: *flink-common
+    command: jobmanager
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        web.submit.enable: false
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8081/overview >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  taskmanager:
+    <<: *flink-common
+    command: taskmanager
+    # Beam's reference-count exit during a failover cancel ends this process with code 1
+    # (docs/lessons.md); without a restart nothing starts it again.
+    restart: on-failure
+    depends_on:
+      jobmanager:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        taskmanager.numberOfTaskSlots: 4
+        taskmanager.memory.process.size: 3072m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://jobmanager:8081/overview | grep -q '\"taskmanagers\":[1-9]'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  moto:
+    image: ${MOTO_IMAGE:-motoserver/moto:5.2.6}
+    ports:
+      # Host port 5050, because macOS reserves 5000 for AirPlay Receiver; set WEIR_MOTO_PORT to move it.
+      - "127.0.0.1:${WEIR_MOTO_PORT:-5050}:5000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:5000/moto-api/')\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  tools:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: docker/tools/Dockerfile
+    image: weir-tools:local
+    volumes:
+      - ./:/workspace
+      # `weir demo` submits the Flink job through the Docker client in this image.
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      WEIR_BOOTSTRAP: kafka:9092
+      WEIR_FLINK_REST: http://jobmanager:8081
+
+volumes:
+  checkpoints:

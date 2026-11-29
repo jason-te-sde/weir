@@ -1,0 +1,77 @@
+{
+  "benchmark": "latency",
+  "config": {
+    "accounts": 20000,
+    "allowed_lateness_ms": 2000,
+    "checkpoint_intervals_ms": [
+      1000,
+      5000
+    ],
+    "drain_s": 120,
+    "measure_s": 300,
+    "parallelism": 2,
+    "python_bundle_size": 1,
+    "rate_events_per_s": 106.0868232674693,
+    "seed": 1,
+    "warmup_s": 60
+  },
+  "machine": "m2-docker-8cpu-8g",
+  "results": {
+    "checkpoint_1000ms": {
+      "authorizations_measured": 17695,
+      "checkpoint_interval_ms": 1000,
+      "committed": {
+        "max": 3455.3351402282715,
+        "missing": 0,
+        "n": 17695,
+        "p50": 2063.1330013275146,
+        "p95": 2929.8059940338135,
+        "p99": 3153.9599895477295
+      },
+      "job": {
+        "checkpoints_completed": 357,
+        "checkpoints_failed": 4,
+        "failed_checkpoints": [],
+        "restarts": 0,
+        "restored_checkpoints": 0
+      },
+      "uncommitted": {
+        "max": 2406.3680171966553,
+        "missing": 0,
+        "n": 17695,
+        "p50": 1510.8659267425537,
+        "p95": 2182.1019649505615,
+        "p99": 2270.732879638672
+      }
+    },
+    "checkpoint_5000ms": {
+      "authorizations_measured": 17674,
+      "checkpoint_interval_ms": 5000,
+      "committed": {
+        "max": 7256.98184967041,
+        "missing": 0,
+        "n": 17674,
+        "p50": 4061.1321926116943,
+        "p95": 6428.1909465789795,
+        "p99": 6927.221059799194
+      },
+      "job": {
+        "checkpoints_completed": 72,
+        "checkpoints_failed": 1,
+        "failed_checkpoints": [],
+        "restarts": 0,
+        "restored_checkpoints": 0
+      },
+      "uncommitted": {
+        "max": 2425.929307937622,
+        "missing": 0,
+        "n": 17674,
+        "p50": 1503.3190250396729,
+        "p95": 2181.1158657073975,
+        "p99": 2268.5139179229736
+      }
+    }
+  },
+  "started_at": "2026-11-25T19:42:29Z",
+  "weir_commit": "eb13537e2f7533639c8cd6b4f2d3edaaaf150e63"
+}

@@ -1,0 +1,152 @@
+{
+  "benchmark": "throughput",
+  "config": {
+    "accounts": 20000,
+    "checkpoint_interval_ms": 2000,
+    "events": 50000,
+    "expected_decisions": 29904,
+    "parallelisms": [
+      1,
+      2,
+      4
+    ],
+    "python_bundle_size": 1,
+    "runs": 3,
+    "seed": 1,
+    "settle_window_ms": 7200000
+  },
+  "machine": "m2-docker-8cpu-8g",
+  "results": {
+    "p1": {
+      "max_events_per_s": 110.77262244953343,
+      "median_events_per_s": 110.20674252046271,
+      "min_events_per_s": 110.05338589959149,
+      "runs": [
+        {
+          "decisions_per_s": 66.25089003461694,
+          "events_per_s": 110.77262244953343,
+          "job": {
+            "checkpoints_completed": 160,
+            "checkpoints_failed": 2,
+            "failed_checkpoints": [],
+            "restarts": 0,
+            "restored_checkpoints": 0
+          },
+          "seconds": 451.37506808398757
+        },
+        {
+          "decisions_per_s": 65.82072903882768,
+          "events_per_s": 110.05338589959149,
+          "job": {
+            "checkpoints_completed": 163,
+            "checkpoints_failed": 1,
+            "failed_checkpoints": [],
+            "restarts": 0,
+            "restored_checkpoints": 0
+          },
+          "seconds": 454.32495866704267
+        },
+        {
+          "decisions_per_s": 65.91244856663833,
+          "events_per_s": 110.20674252046271,
+          "job": {
+            "checkpoints_completed": 226,
+            "checkpoints_failed": 2,
+            "failed_checkpoints": [],
+            "restarts": 0,
+            "restored_checkpoints": 0
+          },
+          "seconds": 453.6927492500399
+        }
+      ]
+    },
+    "p2": {
+      "max_events_per_s": 212.59592232350278,
+      "median_events_per_s": 212.1736465349386,
+      "min_events_per_s": 211.7069988879112,
+      "runs": [
+        {
+          "decisions_per_s": 126.61772189488194,
+          "events_per_s": 211.7069988879112,
+          "job": {
+            "checkpoints_completed": 78,
+            "checkpoints_failed": 2,
+            "failed_checkpoints": [],
+            "restarts": 0,
+            "restored_checkpoints": 0
+          },
+          "seconds": 236.17547016701428
+        },
+        {
+          "decisions_per_s": 127.14936922324054,
+          "events_per_s": 212.59592232350278,
+          "job": {
+            "checkpoints_completed": 78,
+            "checkpoints_failed": 2,
+            "failed_checkpoints": [],
+            "restarts": 0,
+            "restored_checkpoints": 0
+          },
+          "seconds": 235.18795399996452
+        },
+        {
+          "decisions_per_s": 126.89681451961607,
+          "events_per_s": 212.1736465349386,
+          "job": {
+            "checkpoints_completed": 78,
+            "checkpoints_failed": 1,
+            "failed_checkpoints": [],
+            "restarts": 0,
+            "restored_checkpoints": 0
+          },
+          "seconds": 235.656033709005
+        }
+      ]
+    },
+    "p4": {
+      "max_events_per_s": 324.0654712500096,
+      "median_events_per_s": 322.11295792784324,
+      "min_events_per_s": 312.2999934867435,
+      "runs": [
+        {
+          "decisions_per_s": 186.78038010455157,
+          "events_per_s": 312.2999934867435,
+          "job": {
+            "checkpoints_completed": 10,
+            "checkpoints_failed": 2,
+            "failed_checkpoints": [],
+            "restarts": 0,
+            "restored_checkpoints": 0
+          },
+          "seconds": 160.1024689170299
+        },
+        {
+          "decisions_per_s": 192.64931787748446,
+          "events_per_s": 322.11295792784324,
+          "job": {
+            "checkpoints_completed": 9,
+            "checkpoints_failed": 2,
+            "failed_checkpoints": [],
+            "restarts": 0,
+            "restored_checkpoints": 0
+          },
+          "seconds": 155.2250500000082
+        },
+        {
+          "decisions_per_s": 193.81707704520574,
+          "events_per_s": 324.0654712500096,
+          "job": {
+            "checkpoints_completed": 9,
+            "checkpoints_failed": 2,
+            "failed_checkpoints": [],
+            "restarts": 0,
+            "restored_checkpoints": 0
+          },
+          "seconds": 154.28981004096568
+        }
+      ]
+    }
+  },
+  "started_at": "2026-11-25T18:55:39Z",
+  "weir_commit": "eb13537e2f7533639c8cd6b4f2d3edaaaf150e63"
+}
