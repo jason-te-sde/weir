@@ -17,8 +17,9 @@ concurrency:
 jobs:
   soak:
     runs-on: ubuntu-latest
-    # The run's budget applies to each of its two waits (the kills, then the outputs), so the job
-    # limit is above twice of it, with room for the image builds.
+    # The run's budget applies to each of its two waits (the kills, then the outputs), and the
+    # kills also wait out the paced replay (about 27 minutes), so the job limit is above twice the
+    # budget plus the replay, with room for the image builds.
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4

@@ -6,7 +6,7 @@ How the suite is organised, which tests enforce each guarantee, and what is not 
 
 | Guarantee | Tests | CI job |
 | --- | --- | --- |
-| 1. Exactly-once output, with the TaskManager killed mid-run | `tests/integration/test_crash.py` (seed 3, three kills, committed output equal to the reference, at least three restores from a checkpoint); a ten-kill version of the same run is configured as the weekly soak, which has not run yet (see below) | `integration` |
+| 1. Exactly-once output, with the TaskManager killed mid-run | `tests/integration/test_crash.py` (seed 3, three kills, committed output equal to the reference, at least three restores from a checkpoint); the weekly soak repeats the run with ten kills on a new seed (first run, seed 46209133861 on the GitHub runner: all four outputs equal to the reference after ten restores from a checkpoint) | `integration`, `weekly` |
 | 2. Event-time results are deterministic and equal a pure reference | `tests/integration/test_flink_vs_reference.py` (seeds 1 and 2, no `behind_watermark`, no uncommitted duplicates without kills); `tests/unit/test_reference.py` (interleaving across partitions does not matter); the property tests of the core under `tests/unit` | `integration`, `unit` |
 | 3. Stream and batch agree; every difference is explained | `tests/integration/test_stream_vs_batch.py` (archive, PySpark backfill, zero mismatches without late events, zero unexplained differences with them); `tests/spark/test_backfill_small.py` and `tests/unit/test_reconcile.py` | `integration` (the PySpark tests run in the tools image inside this job), `unit` |
 | 4. The suite can turn red: injected flaws are caught | `tests/integration/test_flaws.py` (six flaws), `tests/unit/test_flaws_core.py` | `flaws` (one matrix cell per flaw), `unit` |
@@ -101,13 +101,16 @@ because a heartbeat sent earlier would move a partition's watermark past records
 `timeout_s` counts from the end of production, and the kill phase's deadline adds the time the
 replay takes. A failing run stops and joins the producer before the error propagates.
 
-A 48,000-record scenario takes about 27 minutes to replay at that rate (arithmetic: 49,000 records
-at 30 per second, not a measurement). CI therefore runs the `integration` job as a matrix of
-parallel legs, each with a 90-minute limit: `three-kills` (`test_crash.py`), `seed-1` and `seed-2`
-(one parametrized case each of `test_flink_vs_reference.py`), `stream-vs-batch` (the PySpark tests
-in the tools image and `test_stream_vs_batch.py`) and `rest` (every other file under
-`tests/integration`). Only `rest` exports the image cache. Each `flaws` leg is one paced run, with
-kills for `at_least_once_sink`, and keeps its own 150-minute limit.
+A 48,000-record scenario takes about 27 minutes to replay at that rate (49,000 records at 30 per
+second), so CI runs the `integration` job as a matrix of parallel legs, each with a 90-minute limit:
+`three-kills` (`test_crash.py`), `seed-1` and `seed-2` (one parametrized case each of
+`test_flink_vs_reference.py`), `stream-vs-batch` (the PySpark tests in the tools image and
+`test_stream_vs_batch.py`) and `rest` (every other file under `tests/integration`). Only `rest`
+exports the image cache. Each `flaws` leg is one paced run, with kills for `at_least_once_sink`, and
+keeps its own 150-minute limit. On the 4-vCPU GitHub runner each paced test took 28 to 32 minutes
+(the green run on `c94115e`: `three-kills` 29:29, `seed-1` 28:42, `seed-2` 30:23,
+`test_stream_vs_batch.py` 29:56, the six flaw tests 27:48 to 32:04; `rest` took 12:40), and the
+whole CI run about 34 minutes of wall time.
 
 The quickstart demo was measured on a reader's-size machine: with the TaskManager limited to 0.8
 CPU, where the unpaced demo reproduced the failure above, the paced demo matched the reference with
@@ -141,15 +144,12 @@ demo took about twelve minutes there, unlimited and limited. A slower machine ma
   ([ADR 0010](design/0010-python-timers-and-checkpoints.md)) and is not tested or benchmarked.
 - **Recovery of a burst larger than the job can absorb.** After
   [ADR 0011](design/0011-checkpoint-timeout-below-transaction-timeout.md) a stall ends in a restart
-  rather than silent loss, but that failover path was not observed. The re-run of the burst that
-  first lost output committed 25,889 of 100,000 decisions in 20 minutes and lost none of them (see
+  rather than silent loss. The CI runner showed that restart before replays were paced, and the
+  restored job fell further behind each time ([ADR 0012](design/0012-paced-replays.md)), so
+  recovery from such a burst is not claimed. The re-run of the burst that first lost output
+  committed 25,889 of 100,000 decisions in 20 minutes and lost none of them (see
   docs/benchmarks.md).
 - **Benchmarks on shared CI runners.** The `bench` workflow exists and was never run.
-- **The `clean-clone` and `weekly` workflows on GitHub.** The clean-clone stage has run locally
-  through `scripts/preflight.sh --all`, on a fresh clone. The weekly soak is configured but not yet
-  run: its command, `weir run --kills 10 --timeout 3000`, was not run with ten kills, and the crash
-  test is the same run with three. Neither workflow has run on GitHub's runners. A workflow test
-  (`tests/unit/test_ci_config.py`) pins the soak's command and its job limit.
 
 ## Running it
 

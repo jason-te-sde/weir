@@ -3,7 +3,7 @@
 All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.1.0] - 2026-11-28
 
 First release.
 
@@ -31,18 +31,13 @@ First release.
 - `weir demo`, the quickstart: a small scenario through the running stack, summarised.
 - Documentation: architecture, semantics, operations, testing, benchmarks, lessons, and twelve
   design records.
-- CI: lint, unit tests on Python 3.12 and 3.13, integration, a matrix of injected flaws, a
-  clean-clone run of the quickstart, and a weekly ten-kill soak workflow.
-
-### Fixed
-
-- Seeded scenario replays (`weir run`, the integration and flaw tests) are produced at 30 records
-  per second in arrival order, while the kills happen, instead of all at once; `weir run --rate`
-  sets the rate. The final-heartbeat re-send starts once production has ended, and a failing run
-  stops its producer before the error propagates. The results do not depend on the rate.
-- The TaskManager service restarts when it exits with an error, such as the Beam reference-count
+- Paced replays: every seeded scenario (`weir run`, the integration and flaw tests, the weekly
+  soak) is produced in arrival order at 30 records per second while the kills happen, which keeps
+  the four partitions read evenly and checkpoints short (ADR 0012). `weir run --rate` sets the
+  rate; the results do not depend on it.
+- Compose restarts the TaskManager when it exits with an error, such as Beam's reference-count
   exit during a failover cancel.
-- The read_uncommitted end check of the harness reads on when a partition's end event comes below
-  the high watermark fetched afterwards, and accepts a trailing gap of control records after one
-  recheck, instead of raising.
-- The CI `integration` job runs as parallel legs.
+- CI: lint, unit tests on Python 3.12 and 3.13, the integration tests as parallel legs, a matrix
+  of injected flaws, a clean-clone run of the quickstart, and a weekly ten-kill soak workflow.
+
+[0.1.0]: https://github.com/jason-te-sde/weir/releases/tag/v0.1.0
