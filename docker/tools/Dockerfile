@@ -1,4 +1,4 @@
-FROM eclipse-temurin:17-jre-noble
+FROM eclipse-temurin:24-jre-noble
 
 ARG PYSPARK_VERSION=4.3.0
 
