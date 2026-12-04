@@ -3,6 +3,15 @@
 All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- The tools image (PySpark backfill) runs on Java 25 instead of 17; Spark 4.3 supports 17, 21 and
+  25. Dependabot no longer proposes major updates of that JRE.
+- GitHub Actions moved to their Node 24 majors (checkout, setup-uv, setup-buildx, build-push,
+  upload-artifact); boto3 1.44.13 and hypothesis 6.170.23 in the lockfile.
+
 ## [0.1.0] - 2026-11-28
 
 First release.
@@ -40,4 +49,5 @@ First release.
 - CI: lint, unit tests on Python 3.12 and 3.13, the integration tests as parallel legs, a matrix
   of injected flaws, a clean-clone run of the quickstart, and a weekly ten-kill soak workflow.
 
+[Unreleased]: https://github.com/jason-te-sde/weir/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/jason-te-sde/weir/releases/tag/v0.1.0
