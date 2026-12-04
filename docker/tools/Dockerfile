@@ -1,4 +1,6 @@
-FROM eclipse-temurin:17-jre-noble
+# Spark 4.3 runs on Java 17, 21 and 25 (25.0.3 or later). Dependabot ignores major updates of this
+# image, since a non-LTS JRE would not be supported; a new major follows a Spark upgrade.
+FROM eclipse-temurin:25-jre-noble
 
 ARG PYSPARK_VERSION=4.3.0
 
