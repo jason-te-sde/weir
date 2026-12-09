@@ -1,0 +1,23 @@
+# Override for the three-machine soak (docs/multihost-soak.md): Kafka on one machine, the
+# JobManager and TaskManager on a second, the harness on a third, over a private network. Use it
+# with the base file on the first two machines:
+#
+#   docker compose -f compose.yaml -f docker/multihost.yaml up -d --wait kafka
+#   docker compose -f compose.yaml -f docker/multihost.yaml up -d --wait --no-deps jobmanager taskmanager
+#
+# It changes addresses only (tests/unit/test_ci_config.py pins that): the broker's external
+# listener, where the JobManager's REST port is published, and the address the job reaches the
+# broker at. The base file's loopback ports stay published as well.
+services:
+  kafka:
+    ports:
+      - "${WEIR_KAFKA_IP:?set WEIR_KAFKA_IP to the private address of the broker}:19092:19092"
+    environment:
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://${WEIR_KAFKA_IP}:19092
+
+  jobmanager:
+    ports:
+      - "${WEIR_FLINK_IP:?set WEIR_FLINK_IP to the private address of the JobManager}:8081:8081"
+    environment:
+      # `flink run` executes job.py in this container, and the job reads its broker address here.
+      WEIR_BOOTSTRAP: ${WEIR_KAFKA_IP}:19092
