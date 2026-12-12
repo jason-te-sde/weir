@@ -99,3 +99,16 @@ TaskManager is killed, no JobManager failures or network partitions. The JobMana
 TaskManager share a machine, so checkpoints go to a local volume, not to shared storage. The
 network is one region's private network, not a WAN, and nothing delays, drops or reorders packets
 on it.
+
+## Attempts
+
+### 1: 2026-12-09, interrupted, no outcome
+
+The three machines were set up from commit 4ba87cd and passed the checks the protocol allows
+before a run: the broker listened on its private address and on loopback only; the driver
+recreated the topics across the network (five pings to the broker, 0.81 ms on average); and the
+driver reached the JobManager's REST API and, over SSH, the Flink machine's Docker daemon, which ran
+only the JobManager and the TaskManager. The first seed, 38884665134, started at 09:11:38 UTC.
+Before it finished, the provider took the machines offline, and the run's files, which were on the
+driver, were lost with it. No run reached an outcome, so this attempt has no result, pass or fail.
+The next attempt runs the same three seeds in the same order.
