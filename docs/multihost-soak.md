@@ -182,4 +182,5 @@ current runner's, and a run on one host on the same machine type would separate 
 No fix is part of this change. The choices (a longer checkpoint timeout, which ADR 0011 ties to
 the transaction timeout; tolerating a failed checkpoint; a harness that waits longer than one
 failover and one checkpoint timeout before it declares a stall; or finding and removing the two
-minutes) each need that measurement first.
+minutes) each need that measurement first. The follow-up is
+[issue #10](https://github.com/jason-te-sde/weir/issues/10).
