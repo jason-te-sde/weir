@@ -1,0 +1,12 @@
+soak seed: 45524330438 (rerun with: weir run --seed 45524330438 --kills 10 --timeout 3000)
+started 2026-12-13T06:24:52Z
+stalled: watermark at {}: committed counts {'decisions': 24224, 'recon': 25555, 'late': 729, 'dlq': 562} have not grown for 180 s, expected {'decisions': 24225, 'recon': 25556, 'late': 729, 'dlq': 562}
+missing from decisions: b'{"account_id":"acct-24h","amount_minor":1500,"auth_id":"pay-0042321","decision":"approve","event_id":"evt-0042321","event_time":1767314000000,"features":{"count_1h":0,"count_24h":0,"merchants_1h":1,"ms_since_prev":null,"sum_1h":0,"sum_24h":0},"merchant_id":"m-003","rules":[]}'
+missing from recon: b'{"account_id":"acct-24h","auth_amount_minor":1500,"auth_event_id":"evt-0042321","auth_id":"pay-0042321","event_time":1767321200000,"outcome":"unsettled","settle_amount_minor":null,"settle_event_id":null}'
+decisions: expected 24225, committed 24224
+recon: expected 25556, committed 25555
+late: expected 729, committed 729
+dlq: expected 562, committed 562
+equal=False behind_watermark=0 restored_checkpoints=11 uncommitted_duplicates=505 seconds=1925
+ended 2026-12-13T06:56:58Z
+exit 1

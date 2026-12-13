@@ -112,3 +112,74 @@ only the JobManager and the TaskManager. The first seed, 38884665134, started at
 Before it finished, the provider took the machines offline, and the run's files, which were on the
 driver, were lost with it. No run reached an outcome, so this attempt has no result, pass or fail.
 The next attempt runs the same three seeds in the same order.
+
+### 2: 2026-12-13, two runs pass, one fails
+
+Commit c879eea (the harness and job code are those of 4ba87cd) on all three machines, which had
+Intel Xeon Platinum 8168 CPUs at 2.70 GHz and Linux 6.8.0-149; the Flink image was built on the
+Flink machine in 2 min 34 s. Round trips over the private network, 20 pings each, average and
+maximum: driver to broker 0.61 and 1.54 ms, driver to Flink 0.63 and 1.65 ms, Flink to broker
+0.84 and 3.58 ms. The raw files are in
+[`bench/results/do-sfo2-3host-soak`](../bench/results/do-sfo2-3host-soak): `machines.txt`, and
+for each seed `run.txt` (the harness's output), `checkpoints.json`, `exceptions.json`,
+`stack.txt` and the gzipped logs.
+
+| Seed | Result | `decisions` committed / expected | `recon` | `late` | `dlq` | Restores | Uncommitted duplicate decisions | Duration | Checkpoints completed / failed | Slowest completed checkpoint |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 38884665134 | pass | 23151 / 23151 | 24544 / 24544 | 673 / 673 | 546 / 546 | 10 | 1241 | 1804 s | 692 / 58 | 112.6 s |
+| 99833358158 | pass | 24226 / 24226 | 25588 / 25588 | 717 / 717 | 558 / 558 | 10 | 842 | 1874 s | 747 / 77 | 114.7 s |
+| 45524330438 | **fail** | 24224 / 24225 | 25555 / 25556 | 729 / 729 | 562 / 562 | 11 | 505 | 1925 s | 660 / 89 | 37.5 s |
+
+No run had a committed `weir.late` record with the reason `behind_watermark`. The failed run's
+comparison found two records missing and none unexpected: the decision for `evt-0042321` and the
+`unsettled` reconciliation of the same authorization, `pay-0042321`. Every record the job did
+commit equals the reference's.
+
+#### Why seed 45524330438 failed
+
+The broker logs each transactional id the sinks initialize, and the sinks name a transaction
+after the checkpoint it belongs to, so the log shows when each sink subtask passed each barrier.
+In all three runs, the checkpoint taken when production ended was the slowest of the run, and it
+was held up by the `account` operator, which is chained with the `weir.decisions` sink: the
+sources acknowledged it, and every sink waited about two minutes for the barrier to come through
+`account`. In the failed run, `account`'s first subtask passed the barrier after 115 s and its
+second had not passed it when the checkpoint expired.
+
+| Seed | Checkpoint at the end of production | Time to pass its barrier |
+| --- | --- | --- |
+| 38884665134 | 653, about 05:48 UTC | 113 s |
+| 99833358158 | 723, about 06:20 UTC | 115 s |
+| 45524330438 | 714, 06:53:47 UTC | over 120 s: expired |
+
+The checkpoint timeout is 120 s, and no failed checkpoint is tolerated
+([ADR 0011](design/0011-checkpoint-timeout-below-transaction-timeout.md)). The first two runs
+passed with 5 to 7 s to spare. In the third, the sequence was:
+
+1. 06:53:47: checkpoint 713 completes in 4 s. After it, the committed counts do not grow again.
+2. Checkpoint 714 starts at once. The two sources acknowledge it, and `account`'s first subtask
+   at 06:55:42; nothing else does, and the TaskManager logs nothing in between.
+3. 06:55:47: checkpoint 714 expires. With no failure tolerated, the job fails over (the eleventh
+   restore) and restores checkpoint 713, from before the end of production.
+4. 06:55:53: checkpoint 715 starts. It has to get through the same end of the input, and 64 s
+   later two of its ten subtasks have acknowledged.
+5. 06:56:58: the harness stops, because the committed counts have not grown for 180 s, and
+   compares what is committed.
+
+So the failure is one of progress, not of exactly-once delivery: the two records belonged to a
+transaction whose checkpoint never completed before the harness stopped waiting. Nothing was lost
+from a committed transaction and nothing was committed twice. But the job, as configured, did not
+recover by itself either: each restore went back to before the end of production, and getting
+through it took about as long as the timeout.
+
+Not established: what the `account` operator spends those two minutes on; nothing in the logs
+says. A thread dump of the TaskManager
+and the per-subtask checkpoint details, taken while that checkpoint is in flight, would show it;
+the script took neither. Nor is it known whether the network is a factor: the single-host runs on
+GitHub's runners have not recorded how long their end-of-production checkpoint takes, so there is
+no figure to compare. These machines' cores (Xeon 8168, 2017) are slower per thread than a
+current runner's, and a run on one host on the same machine type would separate the two.
+
+No fix is part of this change. The choices (a longer checkpoint timeout, which ADR 0011 ties to
+the transaction timeout; tolerating a failed checkpoint; a harness that waits longer than one
+failover and one checkpoint timeout before it declares a stall; or finding and removing the two
+minutes) each need that measurement first.
