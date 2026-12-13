@@ -155,3 +155,42 @@ def test_the_leg_selects_its_tests_through_an_array_not_an_unquoted_expansion() 
     assert 'read -r -a tests <<< "$TESTS"' in step["run"]
     assert 'uv run pytest "${tests[@]}"' in step["run"]
     assert "$TESTS" not in step["run"].replace('<<< "$TESTS"', "")
+
+
+def _multihost() -> dict[str, Any]:
+    return _load(ROOT / "docker" / "multihost.yaml")["services"]
+
+
+def test_the_multihost_override_moves_addresses_and_leaves_the_job_alone() -> None:
+    # The three-machine soak (docs/multihost-soak.md) must test the job CI tests: the override may
+    # say where the broker and the JobManager listen and how the job reaches the broker, nothing
+    # that shapes the job, the broker or the images.
+    services = _multihost()
+    assert set(services) == {"kafka", "jobmanager"}
+    assert set(services["kafka"]) == {"ports", "environment"}
+    assert set(services["kafka"]["environment"]) == {"KAFKA_ADVERTISED_LISTENERS"}
+    assert set(services["jobmanager"]) == {"ports", "environment"}
+    assert set(services["jobmanager"]["environment"]) == {"WEIR_BOOTSTRAP"}
+
+
+def test_the_job_reaches_the_broker_at_the_address_the_broker_advertises() -> None:
+    services = _multihost()
+    internal, external = services["kafka"]["environment"]["KAFKA_ADVERTISED_LISTENERS"].split(",")
+    # The broker writes transaction markers to itself through the inter-broker listener, so that
+    # one keeps the container's own name; only the external listener moves.
+    assert internal == "INTERNAL://kafka:9092"
+    assert external == "EXTERNAL://" + services["jobmanager"]["environment"]["WEIR_BOOTSTRAP"]
+    assert external.endswith(":19092")
+
+
+def test_the_multihost_ports_are_bound_to_a_named_private_address() -> None:
+    expected = {
+        "kafka": (
+            "${WEIR_KAFKA_IP:?set WEIR_KAFKA_IP to the private address of the broker}:19092:19092"
+        ),
+        "jobmanager": (
+            "${WEIR_FLINK_IP:?set WEIR_FLINK_IP to the private address of the JobManager}:8081:8081"
+        ),
+    }
+    for name, service in _multihost().items():
+        assert service["ports"] == [expected[name]], name

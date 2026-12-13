@@ -1,0 +1,186 @@
+# The kill-and-compare soak on three machines
+
+Every other kill-and-compare run (the `three-kills` CI leg, the weekly soak, local runs) puts the
+broker, the Flink cluster and the harness on one Docker host, so every source read, every
+transactional write and every commit is a loopback call. This run puts them on three machines,
+with a real network between the job and the broker and between the harness and both. It is the
+weekly soak's test in every other respect.
+
+The protocol below was committed before any run. Results are added after the runs, in a later
+commit, without changing the protocol.
+
+## Protocol
+
+### Machines
+
+Three DigitalOcean Droplets in region sfo2, Ubuntu 24.04, Docker 29.1.3, Compose 2.40.3, talking
+over the region's private network:
+
+| Machine | Size | Runs |
+| --- | --- | --- |
+| broker | c-2: 2 dedicated vCPUs, 4 GB | Kafka 4.2.2, one broker, as in `compose.yaml` (768 MB heap) |
+| flink | c-4: 4 dedicated vCPUs, 8 GB | the JobManager and the TaskManager (4 slots, 3072 MB process), and the checkpoint volume they share |
+| driver | c-2: 2 dedicated vCPUs, 4 GB | the harness: the producer, the kills, the reference and the comparison |
+
+What crosses the network:
+
+- **Job and broker:** the source's fetches, the writes of the four transactional sinks, their
+  commits, and the job's start-up checks against the broker (run by `flink run` in the
+  JobManager).
+- **Driver and broker:** the paced production (30 records per second), the topic reset, and every
+  `read_committed` and `read_uncommitted` read.
+- **Driver and Flink:** the REST API (job state, restore count, watermarks), and Docker over SSH
+  (`DOCKER_HOST=ssh://...`): the `docker kill` that SIGKILLs the TaskManager container, the
+  `docker start` after it, and the `docker compose exec ... flink run` that submits the job.
+
+What does not: the JobManager and the TaskManager share a machine, so their RPC and the checkpoint
+storage (a local volume) are local.
+
+### What is the same as the weekly soak, and what is not
+
+- **Same:** the commit under test, checked out on all three machines (the script refuses to start
+  otherwise); the Flink image, built from `docker/flink/Dockerfile` with the pins in
+  `docker/versions.env`; every job setting; the harness code; and the command,
+  `weir topics reset` followed by `weir run --seed SEED --kills 10 --timeout 3000`, on a stack
+  started fresh for each run.
+- **Different:** where the parts run. [`docker/multihost.yaml`](../docker/multihost.yaml)
+  overrides the broker's advertised external listener, where the broker and the JobManager publish
+  their ports (the private addresses), and the address the job uses to reach the broker, and
+  nothing else; `tests/unit/test_ci_config.py` pins that. The machines have dedicated CPUs, where
+  the GitHub runner's are shared.
+
+[`scripts/multihost_soak.sh`](../scripts/multihost_soak.sh) runs the protocol on the driver and
+writes the raw files.
+
+### Seeds, kills and outputs
+
+- **Seeds:** 38884665134, 99833358158 and 45524330438, in that order. They were drawn once with
+  Python's `secrets.randbelow(10**11)` (the size of the run ids the weekly soak uses as seeds)
+  before any run. None is dropped or replaced.
+- **Kills:** ten per run, at counts of committed decisions drawn from the seed between a tenth and
+  nine tenths of the expected total. At each, the TaskManager container is SIGKILLed and started
+  again 3 s later, and the next point is armed only after the job has restored from a checkpoint
+  ([testing](testing.md#kills)).
+- **Outputs compared:** all four, `weir.decisions`, `weir.recon`, `weir.late` and `weir.dlq`, read
+  `read_committed` on the driver and compared as sorted multisets of bytes with the reference's
+  output for the same scenario, computed on the driver.
+
+### Pass rule
+
+A run passes when `weir run` exits 0, the weekly soak's rule: every one of the four outputs equals
+the reference's, no committed `weir.late` record has the reason `behind_watermark`, and the job
+restored from a checkpoint at least ten times. A run whose outputs stop short is still compared,
+and fails. The soak passes when all three runs pass.
+
+### What is recorded
+
+For every run, whatever its outcome: the expected and committed count of each output, the restores
+from a checkpoint, the uncommitted duplicate decisions, the duration, the job's checkpoint counts
+and durations and its exception history from the REST API, and the logs of the broker, the
+JobManager and the TaskManager. For the machines: CPUs, memory, kernel, Docker versions, and the
+round-trip times between them (20 pings each way the traffic flows).
+
+### What counts as a run, and what happens if one fails
+
+- A run starts when the harness submits the job. A failure before that (provisioning, the image
+  build, a stack that does not start) is not a run: it is fixed and noted here, and the same seed
+  then runs.
+- A run that fails is a result. It stays in the table with its logs, and its root cause is found
+  and written here. A run after a fix is a new row, labelled as one, and does not replace the
+  failed row.
+- Before the first run only connectivity is checked: each machine is reachable, the broker answers
+  a topic reset, the REST API answers, and `docker` reaches the Flink machine's daemon over SSH. No
+  scenario is replayed before this protocol is committed.
+
+### What this does not test
+
+The limits in [testing](testing.md#what-the-tests-do-not-cover) still apply: one broker, only the
+TaskManager is killed, no JobManager failures or network partitions. The JobManager and the
+TaskManager share a machine, so checkpoints go to a local volume, not to shared storage. The
+network is one region's private network, not a WAN, and nothing delays, drops or reorders packets
+on it.
+
+## Attempts
+
+### 1: 2026-12-09, interrupted, no outcome
+
+The three machines were set up from commit 4ba87cd and passed the checks the protocol allows
+before a run: the broker listened on its private address and on loopback only; the driver
+recreated the topics across the network (five pings to the broker, 0.81 ms on average); and the
+driver reached the JobManager's REST API and, over SSH, the Flink machine's Docker daemon, which ran
+only the JobManager and the TaskManager. The first seed, 38884665134, started at 09:11:38 UTC.
+Before it finished, the provider took the machines offline, and the run's files, which were on the
+driver, were lost with it. No run reached an outcome, so this attempt has no result, pass or fail.
+The next attempt runs the same three seeds in the same order.
+
+### 2: 2026-12-13, two runs pass, one fails
+
+Commit c879eea (the harness and job code are those of 4ba87cd) on all three machines, which had
+Intel Xeon Platinum 8168 CPUs at 2.70 GHz and Linux 6.8.0-149; the Flink image was built on the
+Flink machine in 2 min 34 s. Round trips over the private network, 20 pings each, average and
+maximum: driver to broker 0.61 and 1.54 ms, driver to Flink 0.63 and 1.65 ms, Flink to broker
+0.84 and 3.58 ms. The raw files are in
+[`bench/results/do-sfo2-3host-soak`](../bench/results/do-sfo2-3host-soak): `machines.txt`, and
+for each seed `run.txt` (the harness's output), `checkpoints.json`, `exceptions.json`,
+`stack.txt` and the gzipped logs.
+
+| Seed | Result | `decisions` committed / expected | `recon` | `late` | `dlq` | Restores | Uncommitted duplicate decisions | Duration | Checkpoints completed / failed | Slowest completed checkpoint |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 38884665134 | pass | 23151 / 23151 | 24544 / 24544 | 673 / 673 | 546 / 546 | 10 | 1241 | 1804 s | 692 / 58 | 112.6 s |
+| 99833358158 | pass | 24226 / 24226 | 25588 / 25588 | 717 / 717 | 558 / 558 | 10 | 842 | 1874 s | 747 / 77 | 114.7 s |
+| 45524330438 | **fail** | 24224 / 24225 | 25555 / 25556 | 729 / 729 | 562 / 562 | 11 | 505 | 1925 s | 660 / 89 | 37.5 s |
+
+No run had a committed `weir.late` record with the reason `behind_watermark`. The failed run's
+comparison found two records missing and none unexpected: the decision for `evt-0042321` and the
+`unsettled` reconciliation of the same authorization, `pay-0042321`. Every record the job did
+commit equals the reference's.
+
+#### Why seed 45524330438 failed
+
+The broker logs each transactional id the sinks initialize, and the sinks name a transaction
+after the checkpoint it belongs to, so the log shows when each sink subtask passed each barrier.
+In all three runs, the checkpoint taken when production ended was the slowest of the run, and it
+was held up by the `account` operator, which is chained with the `weir.decisions` sink: the
+sources acknowledged it, and every sink waited about two minutes for the barrier to come through
+`account`. In the failed run, `account`'s first subtask passed the barrier after 115 s and its
+second had not passed it when the checkpoint expired.
+
+| Seed | Checkpoint at the end of production | Time to pass its barrier |
+| --- | --- | --- |
+| 38884665134 | 653, about 05:48 UTC | 113 s |
+| 99833358158 | 723, about 06:20 UTC | 115 s |
+| 45524330438 | 714, 06:53:47 UTC | over 120 s: expired |
+
+The checkpoint timeout is 120 s, and no failed checkpoint is tolerated
+([ADR 0011](design/0011-checkpoint-timeout-below-transaction-timeout.md)). The first two runs
+passed with 5 to 7 s to spare. In the third, the sequence was:
+
+1. 06:53:47: checkpoint 713 completes in 4 s. After it, the committed counts do not grow again.
+2. Checkpoint 714 starts at once. The two sources acknowledge it, and `account`'s first subtask
+   at 06:55:42; nothing else does, and the TaskManager logs nothing in between.
+3. 06:55:47: checkpoint 714 expires. With no failure tolerated, the job fails over (the eleventh
+   restore) and restores checkpoint 713, from before the end of production.
+4. 06:55:53: checkpoint 715 starts. It has to get through the same end of the input, and 64 s
+   later two of its ten subtasks have acknowledged.
+5. 06:56:58: the harness stops, because the committed counts have not grown for 180 s, and
+   compares what is committed.
+
+So the failure is one of progress, not of exactly-once delivery: the two records belonged to a
+transaction whose checkpoint never completed before the harness stopped waiting. Nothing was lost
+from a committed transaction and nothing was committed twice. But the job, as configured, did not
+recover by itself either: each restore went back to before the end of production, and getting
+through it took about as long as the timeout.
+
+Not established: what the `account` operator spends those two minutes on; nothing in the logs
+says. A thread dump of the TaskManager
+and the per-subtask checkpoint details, taken while that checkpoint is in flight, would show it;
+the script took neither. Nor is it known whether the network is a factor: the single-host runs on
+GitHub's runners have not recorded how long their end-of-production checkpoint takes, so there is
+no figure to compare. These machines' cores (Xeon 8168, 2017) are slower per thread than a
+current runner's, and a run on one host on the same machine type would separate the two.
+
+No fix is part of this change. The choices (a longer checkpoint timeout, which ADR 0011 ties to
+the transaction timeout; tolerating a failed checkpoint; a harness that waits longer than one
+failover and one checkpoint timeout before it declares a stall; or finding and removing the two
+minutes) each need that measurement first. The follow-up is
+[issue #10](https://github.com/jason-te-sde/weir/issues/10).
