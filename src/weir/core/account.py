@@ -46,6 +46,17 @@ def _evict_seen(
     return tuple(pair for pair in seen if pair[1] + horizon >= watermark)
 
 
+def _cleanup_at(earliest: int, cfg: Config) -> int:
+    """The first slot of the cleanup grid at or after `earliest`.
+
+    One timer per event left every pending cleanup for the watermark advance that passes it, and
+    each fires in the Python worker before the operator reads the checkpoint barrier behind it
+    (docs/design/0013). On the grid an account has one timer per slot.
+    """
+    grid = cfg.cleanup_grid_ms
+    return -(-earliest // grid) * grid
+
+
 def _cleanup_delay(cfg: Config) -> int:
     return max(cfg.long_window_ms, cfg.dedup_horizon_ms) + 1
 
@@ -72,7 +83,9 @@ def on_event(state: AccountState | None, event: Event, watermark: int, cfg: Conf
         new_seen = (*seen, (event.event_id, event.event_time)) if record_seen else seen
         emit = Emit("late", records.late_record(event, reason))
         # A late event gets no processing timer, so give its dedup entry a cleanup one.
-        timers = (event.event_time + cfg.dedup_horizon_ms + 1,) if record_seen else ()
+        timers = (
+            (_cleanup_at(event.event_time + cfg.dedup_horizon_ms + 1, cfg),) if record_seen else ()
+        )
         return AccountStep(
             _state_or_none(new_seen, current.pending, current.history),
             (emit,),
@@ -98,7 +111,7 @@ def on_event(state: AccountState | None, event: Event, watermark: int, cfg: Conf
         _process(event, history, emits, forwards, cfg)
         floor = event.event_time - cfg.long_window_ms
         kept = tuple(h for h in history if h[0] > floor)
-        cleanup = event.event_time + _cleanup_delay(cfg)
+        cleanup = _cleanup_at(event.event_time + _cleanup_delay(cfg), cfg)
         return AccountStep(
             _state_or_none(seen, current.pending, kept), tuple(emits), tuple(forwards), (cleanup,)
         )
@@ -107,7 +120,7 @@ def on_event(state: AccountState | None, event: Event, watermark: int, cfg: Conf
         AccountState(seen, (*current.pending, event), current.history),
         (),
         (),
-        (event.event_time, event.event_time + _cleanup_delay(cfg)),
+        (event.event_time, _cleanup_at(event.event_time + _cleanup_delay(cfg), cfg)),
     )
 
 

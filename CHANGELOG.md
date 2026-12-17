@@ -5,6 +5,14 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The checkpoint taken when a replay ended could outlast the 120 s timeout: the final flush
+  heartbeat fired one account cleanup timer per event, about 40,000, ahead of the checkpoint
+  barrier. Cleanup timers are now rounded up to an hourly grid, at most one per account and hour,
+  and the outputs are unchanged. The shorter checkpoint is expected from the timer count, not yet
+  measured (`docs/design/0013-cleanup-timers-on-an-hourly-grid.md`).
+
 ### Changed
 
 - The tools image (PySpark backfill) runs on Java 25 instead of 17; Spark 4.3 supports 17, 21 and

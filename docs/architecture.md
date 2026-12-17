@@ -62,7 +62,9 @@ emit with their destination, and the timers to set.
 - Parallelism 2 by default; the source parallelism may not exceed the 4 partitions (the job
   refuses to start otherwise).
 - Python operators run with one element per bundle, and every timer is registered when an event
-  arrives ([ADR 0010](design/0010-python-timers-and-checkpoints.md)).
+  arrives ([ADR 0010](design/0010-python-timers-and-checkpoints.md)). The account's cleanup timers
+  are rounded up to an hourly grid, so a watermark advance never has more than one per account and
+  hour to fire ([ADR 0013](design/0013-cleanup-timers-on-an-hourly-grid.md)).
 - RocksDB with incremental checkpoints to a shared volume (`file:///checkpoints`), interval 2000
   ms, timeout 120 s, no tolerated failed checkpoints
   ([ADR 0011](design/0011-checkpoint-timeout-below-transaction-timeout.md)). Restart strategy:

@@ -60,7 +60,10 @@ any mail runs. The timers registered by that last bundle are in no snapshot.
   with one kill took 468 s instead of 155 s; under backpressure an aligned checkpoint took up to 79 s, so the test
   harness waits 180 s without new committed output before it calls the watermark stalled.
 - More timers: one cleanup timer per pending account event (the same timestamps as before, set
-  earlier) and one expiry timer per recon event (a no-op when the event was matched).
+  earlier) and one expiry timer per recon event (a no-op when the event was matched). The cleanup
+  timers left a seeded scenario's final flush about 40,000 timers to fire ahead of a checkpoint
+  barrier; since [ADR 0013](0013-cleanup-timers-on-an-hourly-grid.md) they are rounded up to an
+  hourly grid, so an account has at most one per hour.
 - Revisit when PyFlink drains pending timer registrations in `prepareSnapshotPreBarrier`.
 - Re-run the crash test on any Flink or PyFlink version bump. The fix rests on runtime details
   that no contract documents: when PyFlink applies timer registrations, that a bundle's close

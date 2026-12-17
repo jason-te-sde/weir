@@ -1,0 +1,9 @@
+$ uv run python bench/results/flush-timers/count.py
+# with the hourly cleanup grid
+seed account-timers busiest-account recon-timers
+1 2739 8 2
+2 2773 8 2
+3 2754 8 2
+38884665134 2758 8 2
+99833358158 2765 8 2
+45524330438 2760 8 2
