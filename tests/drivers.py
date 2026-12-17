@@ -1,5 +1,6 @@
 """Minimal single-process drivers for the state machines, used only by tests."""
 
+import heapq
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ NO_WATERMARK = -(2**63)
 class Run:
     emits: list[Emit] = field(default_factory=list)
     forwards: list[Event] = field(default_factory=list)
+    timers: set[tuple[str, int]] = field(default_factory=set)  # every (key, timestamp) registered
 
     def payloads(self, topic: str) -> list[bytes]:
         return [e.payload for e in self.emits if e.topic == topic]
@@ -24,27 +26,49 @@ class Run:
         return [json.loads(p) for p in self.payloads(topic)]
 
 
+class _Timers:
+    """Pending (timestamp, key) timers, deduplicated as Flink does, popped in ascending order."""
+
+    def __init__(self) -> None:
+        self._heap: list[tuple[int, str]] = []
+        self._pending: set[tuple[int, str]] = set()
+
+    def add(self, key: str, timestamps: Iterable[int]) -> None:
+        for timestamp in timestamps:
+            if (timestamp, key) not in self._pending:
+                self._pending.add((timestamp, key))
+                heapq.heappush(self._heap, (timestamp, key))
+
+    def __bool__(self) -> bool:
+        return bool(self._heap)
+
+    def pop(self) -> tuple[int, str]:
+        item = heapq.heappop(self._heap)
+        self._pending.discard(item)
+        return item
+
+
 def run_accounts(events: Iterable[Event], cfg: Config, watermark: int = NO_WATERMARK) -> Run:
     """Feed every event in arrival order, then fire all timers in ascending order."""
     run = Run()
     states: dict[str, account.AccountState | None] = {}
-    timers: set[tuple[int, str]] = set()
+    timers = _Timers()
     for event in events:
         key = event.account_id
         step = account.on_event(states.get(key), event, watermark, cfg)
         states[key] = step.state
         run.emits.extend(step.emits)
         run.forwards.extend(step.forwards)
-        timers.update((t, key) for t in step.timers)
+        timers.add(key, step.timers)
+        run.timers.update((key, t) for t in step.timers)
     while timers:
-        ts, key = min(timers)
-        timers.discard((ts, key))
+        ts, key = timers.pop()
         step = account.on_timer(states.get(key), ts, max(watermark, ts), cfg)
         assert step.timers == (), "on_timer registered a timer (docs/design/0010)"
         states[key] = step.state
         run.emits.extend(step.emits)
         run.forwards.extend(step.forwards)
-        timers.update((t, key) for t in step.timers)
+        timers.add(key, step.timers)
     assert all(state is None for state in states.values()), "state leaked after all timers fired"
     return run
 
@@ -52,21 +76,21 @@ def run_accounts(events: Iterable[Event], cfg: Config, watermark: int = NO_WATER
 def run_recon(events: Iterable[Event], cfg: Config, watermark: int = NO_WATERMARK) -> Run:
     run = Run()
     states: dict[str, recon.ReconState | None] = {}
-    timers: set[tuple[int, str]] = set()
+    timers = _Timers()
     for event in events:
         key = event.auth_id
         step = recon.on_event(states.get(key), event, watermark, cfg)
         states[key] = step.state
         run.emits.extend(step.emits)
-        timers.update((t, key) for t in step.timers)
+        timers.add(key, step.timers)
+        run.timers.update((key, t) for t in step.timers)
     while timers:
-        ts, key = min(timers)
-        timers.discard((ts, key))
+        ts, key = timers.pop()
         step = recon.on_timer(states.get(key), ts, max(watermark, ts), cfg)
         assert step.timers == (), "on_timer registered a timer (docs/design/0010)"
         states[key] = step.state
         run.emits.extend(step.emits)
-        timers.update((t, key) for t in step.timers)
+        timers.add(key, step.timers)
     assert all(state is None for state in states.values()), "state leaked after all timers fired"
     return run
 

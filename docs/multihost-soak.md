@@ -184,3 +184,14 @@ the transaction timeout; tolerating a failed checkpoint; a harness that waits lo
 failover and one checkpoint timeout before it declares a stall; or finding and removing the two
 minutes) each need that measurement first. The follow-up is
 [issue #10](https://github.com/jason-te-sde/weir/issues/10).
+
+#### Later: what the two minutes were
+
+Added after attempt 2; the text above is unchanged. The `account` operator was firing its cleanup
+timers. Every accepted event registers one 24 hours and 1 ms after its event time, longer than the
+replay, so the final flush heartbeat moved the watermark past all of them at once: about 40,000 in
+these seeds, each a round trip to the Python worker, ahead of the barrier.
+[ADR 0013](design/0013-cleanup-timers-on-an-hourly-grid.md) has the counts and the reasoning, and
+rounds those timers up to an hourly grid, which leaves about 2,760 for the flush in these seeds.
+The time is an inference from the counts; how long the end-of-production checkpoint takes with the
+change, on these machines, is for a re-run to show.

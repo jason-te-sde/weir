@@ -4,9 +4,11 @@ from collections.abc import Iterator
 
 import pytest
 
+from tests.drivers import run_accounts, run_recon
 from weir.core.config import Config
 from weir.core.decode import decode
 from weir.core.model import Auth, Heartbeat, ProducedRecord, Rejected, Settle
+from weir.flink.settings import CHECKPOINT_TIMEOUT_MS
 from weir.gen.ingest import partition_for
 from weir.gen.scenario import ScenarioSpec, generate
 from weir.reference.runtime import Outputs, run
@@ -17,6 +19,11 @@ BASE = 1_767_225_600_000
 HOUR = 3_600_000
 DAY = 86_400_000
 LATE_LIMIT = 7_200_000
+# On the three-machine soak the final flush heartbeat fired about 40,000 account timers across the
+# two account subtasks, and the checkpoint barrier behind them waited 92 to 115 s in the runs that
+# passed: about 5 to 6 ms per timer, each a round trip to the Python worker with one-element bundles
+# (docs/design/0013).
+MS_PER_TIMER = 6
 
 
 def _decoded(
@@ -109,6 +116,7 @@ def test_heartbeats_every_interval_and_final_flush(
     flush = (
         max_event_time
         + CFG2H.long_window_ms
+        + CFG2H.cleanup_grid_ms
         + CFG2H.settle_window_ms
         + CFG2H.allowed_lateness_ms
         + 2
@@ -126,6 +134,28 @@ def test_heartbeats_every_interval_and_final_flush(
         assert periodic == expected, partition
         last = [r for r in default_scenario if r.partition == partition][-1]
         assert last.arrival_time == flush
+
+
+def test_timers_left_for_the_final_flush_fit_well_inside_the_checkpoint_timeout(
+    default_scenario: tuple[ProducedRecord, ...],
+) -> None:
+    # A watermark advance fires every timer it passes before the operator reads the checkpoint
+    # barrier behind it (docs/design/0013). Even if one subtask had all of them, the timers that
+    # only the final flush fires must take at most a quarter of the checkpoint timeout.
+    flush = max(r.arrival_time for r in default_scenario)
+    last_regular = min(
+        max(r.arrival_time for r in default_scenario if r.partition == p and r.arrival_time < flush)
+        for p in range(ScenarioSpec(1).partitions)
+    )
+    watermark = last_regular - CFG2H.allowed_lateness_ms - 1
+    events = [e for _, e in _decoded(default_scenario) if isinstance(e, (Auth, Settle))]
+    accounts = run_accounts(events, CFG2H)
+    recons = run_recon(accounts.forwards, CFG2H)
+    left = sum(1 for run_ in (accounts, recons) for _, t in run_.timers if t > watermark)
+    assert left * MS_PER_TIMER <= CHECKPOINT_TIMEOUT_MS // 4, (
+        f"{left} timers left for the final flush: about {left * MS_PER_TIMER / 1000:.0f} s "
+        f"ahead of a checkpoint barrier, against a {CHECKPOINT_TIMEOUT_MS / 1000:.0f} s timeout"
+    )
 
 
 def test_flush_too_far_ahead_raises() -> None:
@@ -241,7 +271,7 @@ def test_flush_waits_for_the_longer_of_the_long_window_and_the_dedup_horizon() -
         for _, item in _decoded_with(records, cfg)
         if isinstance(item, (Auth, Settle))
     )
-    flush = max_event_time + 2 * DAY + 7_200_000 + cfg.allowed_lateness_ms + 2
+    flush = max_event_time + 2 * DAY + cfg.cleanup_grid_ms + 7_200_000 + cfg.allowed_lateness_ms + 2
     assert {r.arrival_time for r in records if r.partition == 0}.issuperset({flush})
     assert max(r.arrival_time for r in records) == flush
 

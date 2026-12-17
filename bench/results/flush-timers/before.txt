@@ -1,0 +1,9 @@
+$ git archive cda8e52 src | tar -x -C OLD && PYTHONPATH=OLD/src uv run python bench/results/flush-timers/count.py
+# commit cda8e52, before the cleanup grid
+seed account-timers busiest-account recon-timers
+1 38750 2400 2
+2 40601 2388 2
+3 39884 2409 2
+38884665134 39781 2404 2
+99833358158 41515 2362 2
+45524330438 41464 2393 2

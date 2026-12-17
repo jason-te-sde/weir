@@ -21,6 +21,10 @@ class Config:
     short_window_ms: int = 3_600_000
     long_window_ms: int = 86_400_000
     settle_window_ms: int = 259_200_000
+    # Cleanup timers are rounded up to this grid, so an account has at most one per slot however
+    # many events it gets. A later cleanup keeps state longer and changes no output
+    # (docs/design/0013).
+    cleanup_grid_ms: int = 3_600_000
     velocity_count: int = 5
     spike_min_count: int = 3
     spike_factor: int = 5

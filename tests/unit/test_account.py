@@ -1,5 +1,6 @@
 import json
 import time
+from dataclasses import replace
 
 from hypothesis import given, settings
 
@@ -12,6 +13,8 @@ from weir.core.model import Auth
 
 CFG = Config()
 T0 = 1_000_000_000
+# T0 plus the cleanup delay (24 h and 1 ms), rounded up to the hourly cleanup grid.
+CLEANUP_SLOT = 1_087_200_000
 
 
 def test_empty_stream_has_no_output() -> None:
@@ -24,6 +27,19 @@ def test_empty_stream_has_no_output() -> None:
 def test_matches_oracle(events: list[Auth]) -> None:
     run = run_accounts(events, CFG)
     assert sorted(run.payloads("decisions")) == sorted(oracle_decisions(events, CFG))
+
+
+@given(account_streams())
+@settings(max_examples=100, deadline=None)
+def test_cleanup_grid_changes_no_output(events: list[Auth]) -> None:
+    # A cleanup timer only frees state, so a later one changes nothing a decision reads
+    # (docs/design/0013). A 1 ms grid is one cleanup timer per event, as before the grid.
+    per_event = run_accounts(events, replace(CFG, cleanup_grid_ms=1))
+    expected = sorted(e.payload for e in per_event.emits)
+    for grid in (CFG.cleanup_grid_ms, CFG.long_window_ms):
+        gridded = run_accounts(events, replace(CFG, cleanup_grid_ms=grid))
+        assert sorted(e.payload for e in gridded.emits) == expected
+        assert gridded.forwards == per_event.forwards
 
 
 def test_tie_is_ordered_by_event_id() -> None:
@@ -47,9 +63,9 @@ def test_late_and_duplicate_routing() -> None:
     step = account.on_event(None, late, NO_WATERMARK, CFG)
     assert [e.topic for e in step.emits] == ["late"]
     assert json.loads(step.emits[0].payload)["reason"] == "late"
-    assert step.timers == (T0 + CFG.dedup_horizon_ms + 1,)
+    assert step.timers == (CLEANUP_SLOT,)
     step = account.on_event(None, ok, NO_WATERMARK, CFG)
-    assert step.emits == () and step.timers == (T0, T0 + CFG.dedup_horizon_ms + 1)
+    assert step.emits == () and step.timers == (T0, CLEANUP_SLOT)
     assert step.state is not None and step.state.pending == (ok,)
     again = account.on_event(step.state, ok, NO_WATERMARK, CFG)
     assert [e.topic for e in again.emits] == ["dlq"]
@@ -115,7 +131,25 @@ def test_on_event_registers_every_timer_the_event_needs() -> None:
     # Timers registered inside on_timer can be at or behind the watermark, and PyFlink fires
     # those only at the next watermark (docs/design/0010), so on_event registers them all.
     step = account.on_event(None, auth("a", T0), NO_WATERMARK, CFG)
-    assert step.timers == (T0, T0 + max(CFG.long_window_ms, CFG.dedup_horizon_ms) + 1)
+    assert step.timers == (T0, CLEANUP_SLOT)
+
+
+def test_cleanup_timers_of_one_account_share_hourly_slots() -> None:
+    # One cleanup timer per event left tens of thousands for the final flush heartbeat, each a
+    # round trip to the Python worker ahead of the checkpoint barrier (docs/design/0013). The
+    # events of an hour share at most two slots, and no event is cleaned up before it may be.
+    delay = max(CFG.long_window_ms, CFG.dedup_horizon_ms) + 1
+    events = [auth(f"e{i:02d}", T0 + i * 60_000) for i in range(60)]
+    state = None
+    cleanups: set[int] = set()
+    for event in events:
+        step = account.on_event(state, event, NO_WATERMARK, CFG)
+        state = step.state
+        (processing, cleanup) = step.timers
+        assert processing == event.event_time
+        assert event.event_time + delay <= cleanup < event.event_time + delay + HOUR
+        cleanups.add(cleanup)
+    assert len(cleanups) <= 2
 
 
 def test_on_timer_registers_no_timer() -> None:

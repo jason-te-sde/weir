@@ -163,6 +163,17 @@ enough: the split watermarks were still 12,000 s of event time apart, the partit
 89, 26, 26 and 39 % complete at one moment, and checkpoints still grew to 50 s. A lost alignment
 event after a killed TaskManager also forced extra failovers. The option is not used.
 
+### A far-ahead heartbeat fires every pending timer ahead of the barrier behind it
+
+The seeded scenarios end with a flush heartbeat more than a day ahead, so that every timer fires.
+The account's cleanup timers, one per event at 24 hours and 1 ms, all waited for it: about 40,000
+in a run, each a round trip to the Python worker with one-element bundles, inside one
+`processWatermark` call that the checkpoint barrier could not overtake. On the three-machine soak
+the end-of-production checkpoint took 113 and 115 s in two runs and expired in the third. The
+cleanup timers are now on an hourly grid
+([ADR 0013](design/0013-cleanup-timers-on-an-hourly-grid.md)). What a barrier waits behind is the
+number of timers a watermark passes, not the number of records.
+
 ### A TaskManager that has run many jobs ran out of direct memory
 
 In the re-measurement of the benchmarks, the seventh job in a row on one TaskManager (a

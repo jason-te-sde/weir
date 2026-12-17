@@ -332,6 +332,7 @@ def generate(
     flush = (
         builder.max_event_time
         + max(cfg.long_window_ms, cfg.dedup_horizon_ms)
+        + cfg.cleanup_grid_ms
         + cfg.settle_window_ms
         + cfg.allowed_lateness_ms
         + 2
