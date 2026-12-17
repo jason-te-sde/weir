@@ -2,13 +2,14 @@ import json
 import time
 from dataclasses import replace
 
+import pytest
 from hypothesis import given, settings
 
-from tests.drivers import NO_WATERMARK, auth, run_accounts, settle
+from tests.drivers import NO_WATERMARK, auth, run_accounts, run_accounts_live, settle
 from tests.oracles import oracle_decisions
-from tests.strategies import HOUR, account_streams
+from tests.strategies import DAY, HOUR, account_streams
 from weir.core import account
-from weir.core.config import Config
+from weir.core.config import Config, Flaw
 from weir.core.model import Auth
 
 CFG = Config()
@@ -29,17 +30,22 @@ def test_matches_oracle(events: list[Auth]) -> None:
     assert sorted(run.payloads("decisions")) == sorted(oracle_decisions(events, CFG))
 
 
-@given(account_streams())
-@settings(max_examples=100, deadline=None)
-def test_cleanup_grid_changes_no_output(events: list[Auth]) -> None:
+@pytest.mark.parametrize("flaw", list(Flaw))
+@given(events=account_streams())
+@settings(max_examples=40, deadline=None)
+def test_cleanup_grid_changes_no_output(flaw: Flaw, events: list[Auth]) -> None:
     # A cleanup timer only frees state, so a later one changes nothing a decision reads
-    # (docs/design/0013). A 1 ms grid is one cleanup timer per event, as before the grid.
-    per_event = run_accounts(events, replace(CFG, cleanup_grid_ms=1))
-    expected = sorted(e.payload for e in per_event.emits)
-    for grid in (CFG.cleanup_grid_ms, CFG.long_window_ms):
-        gridded = run_accounts(events, replace(CFG, cleanup_grid_ms=grid))
-        assert sorted(e.payload for e in gridded.emits) == expected
-        assert gridded.forwards == per_event.forwards
+    # (docs/design/0013). A 1 ms grid is one cleanup timer per event, as before the grid. Checked
+    # with every event before any timer, as the reference runs them, and with a watermark that
+    # moves with the arrivals and fires timers between events, as the job runs them.
+    cfg = replace(CFG, flaw=flaw)
+    for drive in (run_accounts, run_accounts_live):
+        per_event = drive(events, replace(cfg, cleanup_grid_ms=1))
+        expected = sorted(e.payload for e in per_event.emits)
+        for grid in (HOUR, DAY):
+            gridded = drive(events, replace(cfg, cleanup_grid_ms=grid))
+            assert sorted(e.payload for e in gridded.emits) == expected
+            assert gridded.forwards == per_event.forwards
 
 
 def test_tie_is_ordered_by_event_id() -> None:

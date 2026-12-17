@@ -21,8 +21,8 @@ DAY = 86_400_000
 LATE_LIMIT = 7_200_000
 # On the three-machine soak the final flush heartbeat fired about 40,000 account timers across the
 # two account subtasks, and the checkpoint barrier behind them waited 92 to 115 s in the runs that
-# passed: about 5 to 6 ms per timer, each a round trip to the Python worker with one-element bundles
-# (docs/design/0013).
+# passed: about 5 ms per timer if they split evenly, each a round trip to the Python worker with
+# one-element bundles (docs/design/0013). 6 ms leaves a margin for an uneven split.
 MS_PER_TIMER = 6
 
 
@@ -151,6 +151,8 @@ def test_timers_left_for_the_final_flush_fit_well_inside_the_checkpoint_timeout(
     events = [e for _, e in _decoded(default_scenario) if isinstance(e, (Auth, Settle))]
     accounts = run_accounts(events, CFG2H)
     recons = run_recon(accounts.forwards, CFG2H)
+    final = flush - CFG2H.allowed_lateness_ms - 1
+    assert max(t for run_ in (accounts, recons) for _, t in run_.timers) <= final
     left = sum(1 for run_ in (accounts, recons) for _, t in run_.timers if t > watermark)
     assert left * MS_PER_TIMER <= CHECKPOINT_TIMEOUT_MS // 4, (
         f"{left} timers left for the final flush: about {left * MS_PER_TIMER / 1000:.0f} s "

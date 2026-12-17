@@ -42,6 +42,9 @@ class _Timers:
     def __bool__(self) -> bool:
         return bool(self._heap)
 
+    def first(self) -> int:
+        return self._heap[0][0]
+
     def pop(self) -> tuple[int, str]:
         item = heapq.heappop(self._heap)
         self._pending.discard(item)
@@ -69,6 +72,42 @@ def run_accounts(events: Iterable[Event], cfg: Config, watermark: int = NO_WATER
         run.emits.extend(step.emits)
         run.forwards.extend(step.forwards)
         timers.add(key, step.timers)
+    assert all(state is None for state in states.values()), "state leaked after all timers fired"
+    return run
+
+
+def run_accounts_live(events: Iterable[Event], cfg: Config) -> Run:
+    """Feed every event in arrival order under a watermark that moves with the arrivals.
+
+    As in the job, an event is processed under the watermark of the events before it, and the
+    watermark it brings (the highest arrival time so far, minus the allowed lateness and 1 ms)
+    then fires every timer at or behind it before the next event. What is left fires at the end.
+    """
+    run = Run()
+    states: dict[str, account.AccountState | None] = {}
+    timers = _Timers()
+    watermark = NO_WATERMARK
+
+    def fire(limit: int) -> None:
+        while timers and timers.first() <= limit:
+            ts, key = timers.pop()
+            step = account.on_timer(states.get(key), ts, max(watermark, ts), cfg)
+            assert step.timers == (), "on_timer registered a timer (docs/design/0010)"
+            states[key] = step.state
+            run.emits.extend(step.emits)
+            run.forwards.extend(step.forwards)
+
+    for event in sorted(events, key=lambda e: e.arrival_time):
+        key = event.account_id
+        step = account.on_event(states.get(key), event, watermark, cfg)
+        states[key] = step.state
+        run.emits.extend(step.emits)
+        run.forwards.extend(step.forwards)
+        timers.add(key, step.timers)
+        run.timers.update((key, t) for t in step.timers)
+        watermark = max(watermark, event.arrival_time - cfg.allowed_lateness_ms - 1)
+        fire(watermark)
+    fire(2**63 - 1)
     assert all(state is None for state in states.values()), "state leaked after all timers fired"
     return run
 

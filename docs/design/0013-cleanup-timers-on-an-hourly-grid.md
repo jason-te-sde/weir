@@ -11,7 +11,8 @@ checkpoint from before the end of production, met the same wait again, and the h
 after 180 s without new committed output
 ([issue #10](https://github.com/jason-te-sde/weir/issues/10)).
 
-The cause is the number of timers the final flush heartbeat fires. `account.on_event` registers
+The cause, inferred from a count and the waits it matches (no thread dump was taken), is the
+number of timers the final flush heartbeat fires. `account.on_event` registers
 every timer an event will need ([ADR 0010](0010-python-timers-and-checkpoints.md)): a processing
 timer at its `event_time` and a cleanup timer at `event_time` plus the longer of the 24-hour
 window and the 24-hour deduplication horizon, plus 1 ms. A late event's deduplication entry gets a
@@ -51,6 +52,7 @@ Python worker, which reads the account's state, decodes it, re-encodes it and wr
   (ADR 0002).
 - `tests/unit/test_scenario.py` bounds the timers the default scenario leaves for its flush: at
   6 ms each, they must fit in a quarter of the checkpoint timeout even if one subtask had them all.
+  It also checks that the flush's watermark reaches every timer.
   `tests/unit/test_account.py` checks that the events of an hour share at most two cleanup slots,
   never earlier than before.
 
@@ -60,21 +62,31 @@ busiest account ([`after.txt`](../../bench/results/flush-timers/after.txt)).
 ## Why no output changes
 
 A cleanup timer emits nothing of its own. When it fires at slot `S`, `on_timer` processes only the
-pending events whose `event_time` is `S`, and their processing timer is the same timer. It trims
-the history to entries after `S` minus 24 hours, and every decision still to come is for an event
-at `S` or later, because timers fire in order and an event behind the watermark is not accepted. The
-deduplication entries are evicted by the watermark in `on_event`, not by the timer.
+pending events whose `event_time` is `S`, and their processing timer is the same timer; it
+processes them before it trims. The trim keeps the history entries after `S` minus 24 hours. A
+timer fires only once the watermark has reached it, and an event at or behind the watermark is not
+accepted, so every event accepted later has an `event_time` after `S`, and the entries its decision
+reads are all after `S` minus 24 hours (with the off-by-one flaw too, which also reads the entry at
+exactly 24 hours). The deduplication entries are evicted by the watermark in `on_event`, not by the
+timer.
 
 Checked: the reference outputs are byte-identical to those before the change for seeds 1 to 5
-under all seven flaw settings (35 comparisons). A property test compares a 1 ms grid, which is one
-timer per event as before, with the 1-hour grid and a 24-hour one.
+under all seven flaw settings, 35 comparisons
+([`outputs.py`](../../bench/results/flush-timers/outputs.py),
+[`outputs-before.txt`](../../bench/results/flush-timers/outputs-before.txt),
+[`outputs-after.txt`](../../bench/results/flush-timers/outputs-after.txt)). A property test, for
+every flaw setting, compares a 1 ms grid, which is one timer per event as before, with a 1-hour and
+a 24-hour grid: once with every event fed before any timer fires, as the reference runs them, and
+once under a watermark that moves with the arrivals and fires timers between events, as the job
+runs them.
 
 ## Cost
 
 - State lives up to an hour longer: an account is cleared at the first slot at or after its last
   cleanup time, not at that time.
-- None in timers: a long-running job keeps at most 25 cleanup timers per account at a time (24 hours
-  of slots and one more), where it kept one per event of the last day.
+- None in timers: a long-running job keeps about 25 cleanup timers per account at a time (24 hours
+  of slots and one more, a few more for events accepted with a future skew), where it kept one per
+  event of the last day.
 
 ## What this does not fix
 

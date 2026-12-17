@@ -167,10 +167,11 @@ event after a killed TaskManager also forced extra failovers. The option is not 
 
 The seeded scenarios end with a flush heartbeat more than a day ahead, so that every timer fires.
 The account's cleanup timers, one per event at 24 hours and 1 ms, all waited for it: about 40,000
-in a run, each a round trip to the Python worker with one-element bundles, inside one
-`processWatermark` call that the checkpoint barrier could not overtake. On the three-machine soak
-the end-of-production checkpoint took 113 and 115 s in two runs and expired in the third. The
-cleanup timers are now on an hourly grid
+in a run. A watermark advance fires them inside one `processWatermark` call that a checkpoint
+barrier cannot overtake, each a round trip to the Python worker with one-element bundles. That
+count, and the waits it matches, make it the most likely reason the end-of-production checkpoint
+took 113 and 115 s in two runs of the three-machine soak and expired in the third; no thread dump
+was taken. The cleanup timers are now on an hourly grid
 ([ADR 0013](design/0013-cleanup-timers-on-an-hourly-grid.md)). What a barrier waits behind is the
 number of timers a watermark passes, not the number of records.
 
