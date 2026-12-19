@@ -1,0 +1,29 @@
+commit 0bf8284ef644343713ccc9ace19d2b3499211a30
+== driver
+weir-driver-r3
+2
+Mem:            3915         484        2165           4        1515        3431
+6.8.0-155-generic
+model name	: Intel(R) Xeon(R) Platinum 8168 CPU @ 2.70GHz
+docker 29.10.2
+Docker Compose version v5.8.1
+== 10.120.0.3
+weir-kafka-r3
+2
+Mem:            3915         503        1859           4        1800        3412
+6.8.0-155-generic
+model name	: Intel(R) Xeon(R) Platinum 8168 CPU @ 2.70GHz
+docker 29.10.2
+Docker Compose version v5.8.1
+== 10.120.0.4
+weir-flink-r3
+4
+Mem:            7941         663        1577           4        6010        7277
+6.8.0-155-generic
+model name	: Intel(R) Xeon(R) Platinum 8168 CPU @ 2.70GHz
+docker 29.10.2
+Docker Compose version v5.8.1
+== round trips: driver to broker, driver to Flink, Flink to broker
+rtt min/avg/max/mdev = 0.361/0.622/1.716/0.276 ms
+rtt min/avg/max/mdev = 0.365/0.612/1.832/0.294 ms
+rtt min/avg/max/mdev = 0.409/0.616/2.451/0.426 ms

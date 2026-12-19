@@ -88,13 +88,31 @@ runs them.
   of slots and one more, a few more for events accepted with a future skew), where it kept one per
   event of the last day.
 
+## Measured after the change
+
+When this decision was made, the effect on the end-of-production checkpoint was predicted from
+the count, not measured. The three-machine soak was then re-run on the same machine sizes with the
+same three seeds ([docs/multihost-soak.md](../multihost-soak.md), attempt 3). All three runs
+passed, with ten restores each and no checkpoint expired. From the broker's transaction log
+([`stall.py`](../../bench/results/barrier-stall/stall.py),
+[`before.txt`](../../bench/results/barrier-stall/before.txt),
+[`after.txt`](../../bench/results/barrier-stall/after.txt)), the `account` subtasks held the
+`decisions` barrier at the end of production for 7.3 to 9.3 s. Before, they held it for 120 and
+124 s, and in the failed seed until the checkpoint expired. That is what about 1,380 timers per
+subtask take at the 5 to 6 ms each inferred above. The drop, about 6 ms for each timer removed,
+fits the same rate. No thread dump was taken, so the rate is still a quotient of a wait and a
+count. But the change touched only the cleanup timers' timestamps and the flush heartbeat's lead,
+and the wait changed in proportion to the number of timers.
+
+A shorter stall of 30 to 36 s about two and a half minutes before the end is the same before and
+after the change, so it is not these timers; what it is was not established.
+
 ## What this does not fix
 
 - A watermark jump still fires every processing timer it passes. A large backlog is still a burst
   that a barrier waits behind (ADR 0012's limit).
-- The time the end-of-production checkpoint takes after the change was predicted from the count,
-  not measured, when this decision was made. The three-machine soak is re-run with it
-  (docs/multihost-soak.md).
+- The timers left for the flush now grow with the number of accounts, about 25 each, not with the
+  number of events. A scenario with many more accounts would bring the burst back.
 
 ## Rejected alternatives
 

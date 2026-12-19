@@ -1,0 +1,17 @@
+$ uv run python bench/results/barrier-stall/stall.py bench/results/do-sfo2-3host-soak-attempt-3/seed-*
+# attempt 3, commit 0bf8284: with the hourly cleanup grid
+do-sfo2-3host-soak-attempt-3/seed-38884665134: checkpoints completed 645, failed 50, slowest completed 29.4 s
+  decisions subtask 0, last stall:      7.3 s  checkpoints 649->650  06:53:54->06:54:01  steps 7.3  after 13
+  decisions subtask 0, the one before:   34.3 s  checkpoints 576->580  06:51:28->06:52:02  steps 3.5 6.5 12.7 11.6  after 83
+  decisions subtask 1, last stall:      7.5 s  checkpoints 649->650  06:53:54->06:54:01  steps 7.5  after 13
+  decisions subtask 1, the one before:   34.3 s  checkpoints 576->580  06:51:28->06:52:02  steps 3.5 6.5 12.7 11.6  after 83
+do-sfo2-3host-soak-attempt-3/seed-45524330438: checkpoints completed 644, failed 77, slowest completed 34.3 s
+  decisions subtask 0, last stall:      8.8 s  checkpoints 669->670  07:53:54->07:54:02  steps 8.8  after 14
+  decisions subtask 0, the one before:   36.2 s  checkpoints 596->601  07:51:28->07:52:04  steps 2.5 4.4 7.2 16.5 5.6  after 83
+  decisions subtask 1, last stall:      9.0 s  checkpoints 669->670  07:53:54->07:54:03  steps 9.0  after 14
+  decisions subtask 1, the one before:   36.3 s  checkpoints 596->601  07:51:28->07:52:04  steps 2.6 4.4 7.2 16.5 5.6  after 83
+do-sfo2-3host-soak-attempt-3/seed-99833358158: checkpoints completed 680, failed 78, slowest completed 29.2 s
+  decisions subtask 0, last stall:      9.0 s  checkpoints 712->713  07:23:54->07:24:03  steps 9.0  after 14
+  decisions subtask 0, the one before:   33.8 s  checkpoints 640->643  07:21:30->07:22:04  steps 4.5 8.7 20.7  after 84
+  decisions subtask 1, last stall:      9.3 s  checkpoints 712->713  07:23:54->07:24:03  steps 9.3  after 14
+  decisions subtask 1, the one before:   33.8 s  checkpoints 640->643  07:21:30->07:22:04  steps 4.5 8.7 20.7  after 84

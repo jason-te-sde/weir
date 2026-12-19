@@ -1,0 +1,9 @@
+soak seed: 45524330438 (rerun with: weir run --seed 45524330438 --kills 10 --timeout 3000)
+started 2026-12-19T07:25:04Z
+decisions: expected 24225, committed 24225
+recon: expected 25556, committed 25556
+late: expected 729, committed 729
+dlq: expected 562, committed 562
+equal=True behind_watermark=0 restored_checkpoints=10 uncommitted_duplicates=659 seconds=1761
+ended 2026-12-19T07:54:26Z
+exit 0
