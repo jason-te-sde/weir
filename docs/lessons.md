@@ -172,8 +172,10 @@ barrier cannot overtake, each a round trip to the Python worker with one-element
 count, and the waits it matches, make it the most likely reason the end-of-production checkpoint
 took 113 and 115 s in two runs of the three-machine soak and expired in the third; no thread dump
 was taken. The cleanup timers are now on an hourly grid
-([ADR 0013](design/0013-cleanup-timers-on-an-hourly-grid.md)). What a barrier waits behind is the
-number of timers a watermark passes, not the number of records.
+([ADR 0013](design/0013-cleanup-timers-on-an-hourly-grid.md)), about 2,760 left for the flush, and
+on the same machines and seeds the checkpoint at the end of production now completes in 5.5 to
+7.3 s instead of about two minutes. What a barrier waits behind is the number of timers a
+watermark passes, not the number of records.
 
 ### A TaskManager that has run many jobs ran out of direct memory
 

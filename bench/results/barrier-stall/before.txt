@@ -1,0 +1,20 @@
+$ uv run python bench/results/barrier-stall/stall.py bench/results/do-sfo2-3host-soak/seed-*
+# attempt 2, commit c879eea: before the cleanup grid
+do-sfo2-3host-soak/seed-38884665134: checkpoints completed 692, failed 58, slowest completed 112.6 s
+  decisions subtask 0, last stall:      119.7 s  checkpoints 651->655  05:49:54->05:51:54  steps 3.0 4.0 97.6 15.2  after 65
+  decisions subtask 0, the one before:   30.0 s  checkpoints 581->585  05:47:34->05:48:04  steps 3.3 5.8 10.6 10.3  after 135
+  decisions subtask 1, last stall:      119.7 s  checkpoints 651->654  05:49:54->05:51:54  steps 3.0 4.1 112.5  after 66
+  decisions subtask 1, the one before:   29.9 s  checkpoints 581->585  05:47:34->05:48:04  steps 3.3 5.8 10.6 10.3  after 135
+  jobmanager, checkpoints the last stall held up: 651 1.1 s, 652 3.2 s, 653 112.6 s, 654 33 ms
+do-sfo2-3host-soak/seed-45524330438: checkpoints completed 660, failed 89, slowest completed 37.5 s
+  decisions subtask 0, last stall:      132.3 s  checkpoints 712->716  06:53:39->06:55:52  steps 3.4 4.3 114.8 9.9  after 0
+  decisions subtask 0, the one before:   34.4 s  checkpoints 641->646  06:51:17->06:51:52  steps 2.5 4.2 7.4 17.0 3.3  after 70
+  decisions subtask 1, last stall:      132.1 s  checkpoints 712->715  06:53:39->06:55:51  steps 3.3 4.6 124.1  after 0
+  decisions subtask 1, the one before:   34.4 s  checkpoints 641->646  06:51:17->06:51:52  steps 2.5 4.1 7.4 17.0 3.3  after 69
+  jobmanager, checkpoints the last stall held up: 712 1.5 s, 713 4.1 s, 714 expired, 715 not logged
+do-sfo2-3host-soak/seed-99833358158: checkpoints completed 747, failed 77, slowest completed 114.7 s
+  decisions subtask 0, last stall:      124.3 s  checkpoints 721->725  06:21:43->06:23:47  steps 4.1 5.5 91.7 23.0  after 68
+  decisions subtask 0, the one before:   34.1 s  checkpoints 650->654  06:19:21->06:19:55  steps 3.4 6.3 12.5 12.0  after 139
+  decisions subtask 1, last stall:      124.2 s  checkpoints 721->724  06:21:43->06:23:47  steps 4.0 5.4 114.7  after 69
+  decisions subtask 1, the one before:   34.1 s  checkpoints 650->654  06:19:21->06:19:55  steps 3.4 6.3 12.4 12.0  after 139
+  jobmanager, checkpoints the last stall held up: 721 2.2 s, 722 5.4 s, 723 114.7 s, 724 32 ms

@@ -197,3 +197,84 @@ it.
 rounds those timers up to an hourly grid, which leaves about 2,760 for the flush in these seeds.
 The time is an inference from the counts; how long the end-of-production checkpoint takes with the
 change, on these machines, is for a re-run to show.
+
+### 3: 2026-12-19, after the fix: three runs pass
+
+A run after a fix, so these are new rows; attempt 2's stay as they are. Commit 0bf8284 on all three
+machines: the merge of the change in ADR 0013, the only code that differs from attempt 2's c879eea
+(the Dockerfiles, the compose files and the lockfile are the same). The machine sizes, the region
+and the seeds are attempt 2's. The CPUs were the same model; the kernel was Linux 6.8.0-155, because
+the Ubuntu 24.04 image attempt 2 used had been retired and its successor was used. Docker came from
+Docker's own package repository this time, 29.10.2 with Compose 5.8.1, where the protocol and
+attempt 2 have Docker 29.1.3 with Ubuntu's Compose 2.40.3. That is a deviation from the protocol:
+the images are built from the same files, and the engine that runs them is newer. The Flink image
+was built on the Flink machine in 2 min 40 s. Round trips over the private network, 20 pings each,
+average and maximum: driver to broker 0.62 and 1.72 ms, driver to Flink 0.61 and 1.83 ms, Flink to
+broker 0.62 and 2.45 ms. The raw files are in
+[`bench/results/do-sfo2-3host-soak-attempt-3`](../bench/results/do-sfo2-3host-soak-attempt-3), laid
+out as attempt 2's, with [`setup.txt`](../bench/results/do-sfo2-3host-soak-attempt-3/setup.txt) for
+what the set-up logged.
+
+Before the first run the driver's set-up failed: apt was still running its first-boot update and
+held the package lock. That is not a run under the protocol; the set-up now waits for apt to
+finish, and the first seed then ran. The three runs took about 1 h 30 min together.
+
+| Seed | Result | `decisions` committed / expected | `recon` | `late` | `dlq` | Restores | Uncommitted duplicate decisions | Duration | Checkpoints completed / failed | Slowest completed checkpoint |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 38884665134 | pass | 23151 / 23151 | 24544 / 24544 | 673 / 673 | 546 / 546 | 10 | 1029 | 1700 s | 645 / 50 | 29.4 s |
+| 99833358158 | pass | 24226 / 24226 | 25588 / 25588 | 717 / 717 | 558 / 558 | 10 | 993 | 1764 s | 680 / 78 | 29.2 s |
+| 45524330438 | pass | 24225 / 24225 | 25556 / 25556 | 729 / 729 | 562 / 562 | 10 | 659 | 1761 s | 644 / 77 | 34.3 s |
+
+No run had a committed `weir.late` record with the reason `behind_watermark`. No checkpoint
+expired: the JobManager logs have no "expired before completing" line, where attempt 2's failed
+run had three. Each run's exception history has ten entries, one for each kill. Attempt 2's failed
+run had eleven, and the extra one was the job giving up on the expired checkpoint. The failed
+checkpoints are the ones the kills interrupt: the JobManager logs them as not triggered because a
+task was not running, or as failed because the TaskManager could not be reached.
+
+#### The end-of-production checkpoint, before and after
+
+[`stall.py`](../bench/results/barrier-stall/stall.py) reads two logs of each run. From the
+broker's, it finds each stall of the `weir.decisions` sink, whose subtasks are chained with
+`account`: a stretch in which the sink's barrier passes were more than 2.5 s apart, against the 2 s
+interval, from the last pass on schedule to the pass that ends it. The barriers that queued behind a
+stall then pass in a burst. From the JobManager's, it reads how long each checkpoint the last stall
+held up took from trigger to completion, or that it expired. Its output for both attempts is in
+[`before.txt`](../bench/results/barrier-stall/before.txt) and
+[`after.txt`](../bench/results/barrier-stall/after.txt).
+
+In every run the last stall holds up one checkpoint far longer than its neighbours. In attempt 2
+those are the checkpoints named above as the end of production, 653, 723 and 714; in attempt 3 it
+is one checkpoint in the same place. In the five runs that finished, the stall ends 21 to 24 s
+before the run does. Where the two `account` subtasks differ, both are given.
+
+| Seed | Attempt 2: end-of-production checkpoint | Attempt 2: last stall | Attempt 3: end-of-production checkpoint | Attempt 3: last stall |
+| --- | --- | --- | --- | --- |
+| 38884665134 | 653: 112.6 s | 119.7 s | 649: 5.5 s | 7.3 and 7.5 s |
+| 99833358158 | 723: 114.7 s | 124.2 and 124.3 s | 712: 7.3 s | 9.0 and 9.3 s |
+| 45524330438 | 714: expired at 120 s | 132 s, ended by the failover | 669: 7.1 s | 8.8 and 9.0 s |
+
+The two figures measure the same wait from different ends: the checkpoint from its trigger, the
+stall from the barrier pass before it. In attempt 3, where the last stall held up one checkpoint,
+the stall is 1.7 to 2.0 s longer, about one interval; in attempt 2 it also takes in the slower
+checkpoints just before. ADR 0013's counts gave an expectation of about 7 to 8 s: about 2,760 timers
+left for the flush, half on each subtask, at the 5 to 6 ms per timer inferred from attempt 2, which
+is 6.9 to 8.3 s. The checkpoints took 5.5 to 7.3 s and the stalls 7.3 to 9.3 s. The expectation lies
+within that span; in seed 99833358158 the stall is slightly above it. Dividing the drop by the
+timers the grid removed gives about 6 ms again, but that only restates attempt 2's rate, since
+nearly all of the old wait is gone. Neither figure measures one timer: no thread dump was taken this
+time either.
+
+The stall before the last one starts 2 min 20 s to 2 min 26 s earlier and lasts 30 to 36 s in all
+six runs: 30.0, 34.1 and 34.4 s in attempt 2; 34.3, 33.8, and 36.2 and 36.3 s in attempt 3. The fix
+did not change it, so it is not the flush's cleanup timers. That it stayed the same also suggests
+the machines behaved alike despite the newer Docker engine and kernel. It is not a restore either:
+each run's last restore was at least 2.8 minutes before it. What it is was not established. It
+leaves more than 80 s of the 120 s timeout.
+
+So attempt 2's failure does not recur in these three runs. The end-of-production checkpoint now
+completes with more than 110 s of the timeout to spare, where it had 5 to 7 s, or none. Three runs
+are a small sample, and the cause is still an inference, now one that a change to the timers moved
+as predicted. One limit stays: the timers left for the flush now grow with the number of accounts,
+not with the number of events: about 7 per account in these six-hour seeds, and up to about 25 in a
+job that runs for days (ADR 0013).

@@ -88,13 +88,35 @@ runs them.
   of slots and one more, a few more for events accepted with a future skew), where it kept one per
   event of the last day.
 
+## Measured after the change
+
+When this decision was made, the effect on the end-of-production checkpoint was predicted from
+the count, not measured. The three-machine soak was then re-run on the same machine sizes with the
+same three seeds ([docs/multihost-soak.md](../multihost-soak.md), attempt 3). All three runs
+passed, with ten restores each and no checkpoint expired. The end-of-production checkpoint took
+5.5, 7.3 and 7.1 s from trigger to completion, where it took 112.6 and 114.7 s and, in the failed
+seed, expired. The `account` subtasks held the `decisions` barrier for 7.3 to 9.3 s, where they
+held it for 120 and 124 s
+([`stall.py`](../../bench/results/barrier-stall/stall.py),
+[`before.txt`](../../bench/results/barrier-stall/before.txt),
+[`after.txt`](../../bench/results/barrier-stall/after.txt)). The counts above gave about 7 to 8 s:
+about 1,380 timers per subtask at 5 to 6 ms each.
+
+No thread dump was taken, so the per-timer time is still a quotient of a wait and a count. In the
+code the change touched only the cleanup timers' timestamps and the flush heartbeat's lead, but the
+machines also ran a newer Docker engine and kernel (attempt 3 names them). A shorter stall of 30 to
+36 s, starting 2 min 20 s to 2 min 26 s before the end-of-production one, is the same in both
+attempts. That suggests the machines behaved alike, and shows that stall is not these timers; what
+it is was not established. With three seeds, the result supports the inference; it does not prove
+it.
+
 ## What this does not fix
 
 - A watermark jump still fires every processing timer it passes. A large backlog is still a burst
   that a barrier waits behind (ADR 0012's limit).
-- The time the end-of-production checkpoint takes after the change was predicted from the count,
-  not measured, when this decision was made. The three-machine soak is re-run with it
-  (docs/multihost-soak.md).
+- The timers left for the flush now grow with the number of accounts, not with the number of
+  events: about 7 per account in the six-hour seeds, and up to about 25 in a job that runs for
+  days. A scenario with ten times the accounts would leave about 28,000 for the flush.
 
 ## Rejected alternatives
 
