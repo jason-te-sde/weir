@@ -11,8 +11,8 @@ All notable changes are listed here. The format follows
   heartbeat fired one account cleanup timer per event, about 40,000, ahead of the checkpoint
   barrier. Cleanup timers are now rounded up to an hourly grid, at most one per account and hour,
   and the outputs are unchanged (`docs/design/0013-cleanup-timers-on-an-hourly-grid.md`). Re-run
-  on three machines, the end-of-production barrier waits 7 to 9 s instead of about two minutes,
-  and the seed that failed passes (`docs/multihost-soak.md`, attempt 3).
+  on three machines, the checkpoint at the end of production completes in 5.5 to 7.3 s instead of
+  about two minutes, and the seed that failed passes (`docs/multihost-soak.md`, attempt 3).
 
 ### Changed
 

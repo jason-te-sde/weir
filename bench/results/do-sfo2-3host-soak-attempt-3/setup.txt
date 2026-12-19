@@ -1,0 +1,31 @@
+Set-up notes for attempt 3, 2026-12-19 (UTC), copied from the provider's API answers and the
+set-up logs at the time. machines.txt, written by scripts/multihost_soak.sh, has the rest.
+
+== Image
+Creating the Droplets from image 255376831 (Ubuntu 24.04, the image attempt 2 used) was refused,
+and nothing was created:
+  422 The image you selected is no longer available
+The provider's distribution images then listed this Ubuntu 24.04 image, which was used:
+  id 259943038, slug ubuntu-24-04-x64, name "24.04 (LTS) x64", created 2026-12-17T07:13:33Z
+Created 06:08:59 to 06:09:02: broker c-2, flink c-4, driver c-2, region sfo2.
+
+== Docker
+Installed from Docker's apt repository (https://download.docker.com/linux/ubuntu, packages
+docker-ce, docker-ce-cli, containerd.io, docker-compose-plugin), not from Ubuntu's packages as in
+attempt 2. Versions are in machines.txt.
+
+== First set-up, on the driver: failed before any run
+  E: Could not get lock /var/lib/apt/lists/lock. It is held by process 1326 (apt-get)
+  E: Unable to lock directory /var/lib/apt/lists/
+apt was still running its first-boot update. The set-up was changed to wait for apt to finish.
+The first version of that wait also matched unattended-upgrade-shutdown, which never exits, so it
+hung and was stopped; the narrowed wait then ran on all three machines and finished at 06:24:23.
+
+== Flink image, built on the Flink machine from the commit
+  docker build -q -f docker/flink/Dockerfile -t weir-flink:local .
+  sha256:394cd86119d39cacb293e91874db4258efce035d1f8ac04990a3ff4d87056055
+  real 2m39.623s
+
+== Kafka image, on the broker machine
+  docker compose pull -q kafka
+  Image apache/kafka:4.2.2 Pulled
