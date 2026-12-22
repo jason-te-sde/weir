@@ -5,6 +5,13 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A kill-and-compare soak on three DigitalOcean machines, with the broker, the Flink cluster and
+  the harness on separate hosts and a protocol committed before the runs
+  (`docs/multihost-soak.md`). After the fix below, three seeds pass with ten TaskManager kills
+  each, all four outputs equal to the reference.
+
 ### Fixed
 
 - The checkpoint taken when a replay ended could outlast the 120 s timeout: the final flush
@@ -16,6 +23,8 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- The README is shorter and plainer. Nothing it said is lost: the details it dropped were already
+  in `docs/benchmarks.md`, `docs/testing.md` and `docs/multihost-soak.md`.
 - The tools image (PySpark backfill) runs on Java 25 instead of 17; Spark 4.3 supports 17, 21 and
   25. Dependabot no longer proposes major updates of that JRE.
 - GitHub Actions moved to their Node 24 majors (checkout, setup-uv, setup-buildx, build-push,
