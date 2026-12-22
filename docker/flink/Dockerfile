@@ -17,7 +17,9 @@ RUN python3.12 -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir --upgrade pip setuptools wheel \
  && /opt/venv/bin/pip install --no-cache-dir "apache-flink==${PYFLINK_VERSION}" "confluent-kafka==${CONFLUENT_KAFKA_VERSION}"
 
-RUN curl -fsSL -o /opt/flink/lib/flink-sql-connector-kafka.jar \
+# --retry: Maven Central answers 429 under load, and a clean-clone build failed on one (2026-12-19).
+# curl retries 408, 429 and 5xx with a doubling wait, and honours Retry-After.
+RUN curl -fsSL --retry 5 -o /opt/flink/lib/flink-sql-connector-kafka.jar \
       "https://repo1.maven.org/maven2/org/apache/flink/flink-sql-connector-kafka/${KAFKA_CONNECTOR_VERSION}/flink-sql-connector-kafka-${KAFKA_CONNECTOR_VERSION}.jar" \
  && echo "${KAFKA_CONNECTOR_SHA512}  /opt/flink/lib/flink-sql-connector-kafka.jar" | sha512sum -c - \
  && chown flink:flink /opt/flink/lib/flink-sql-connector-kafka.jar
